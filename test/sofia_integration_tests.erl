@@ -539,6 +539,15 @@ test_qos_routing() ->
     
     %% The router should rank QosServer2 first because it has a shorter mailbox queue
     ?assertEqual({ok, QosServer2}, sofia_router:route(qos_service, test_payload, RouteFun)),
+
+    %% Verify O(1) EWMA telemetry feedback is accessible and safe during routing
+    ok = sofia_tracer:clear(),
+    TraceId = sofia_tracer:generate_id(),
+    {ok, SpanId} = sofia_tracer:start_span(TraceId, qos_service, undefined),
+    ok = sofia_tracer:end_span(TraceId, SpanId),
+    ?assert(sofia_tracer:get_ewma_latency(qos_service, node()) >= 0),
+    ?assertEqual({ok, QosServer2}, sofia_router:route(qos_service, test_payload, RouteFun)),
+    ok = sofia_tracer:clear(),
     
     %% Simulate an open circuit breaker on our local node for qos_service
     %% sofia_breakers_table is named_table

@@ -1,5 +1,7 @@
 -module(sofia_bench).
--export([run/0]).
+-export([run/0, run_ablation/0, run_ablation/2,
+         run_scalability_matrix/0, run_scalability_matrix/1,
+         run_all_json/0]).
 
 run() ->
     io:format("Starting SOFIA Benchmarks...~n"),
@@ -440,4 +442,436 @@ mean(List) ->
 std_dev(List, Mean) ->
     DiffSq = [(X - Mean) * (X - Mean) || X <- List],
     math:sqrt(lists:sum(DiffSq) / length(List)).
+
+std_dev_sample(List) when length(List) =< 1 ->
+    0.0;
+std_dev_sample(List) ->
+    M = mean(List),
+    N = length(List),
+    DiffSq = [(X - M) * (X - M) || X <- List],
+    math:sqrt(lists:sum(DiffSq) / float(N - 1)).
+
+percentile(Sorted, Len, P) ->
+    Idx = erlang:min(Len, erlang:max(1, round(Len * P))),
+    lists:nth(Idx, Sorted).
+
+%% ===================================================================
+%% Run All Reproducible JSON Suites
+%% ===================================================================
+
+run_all_json() ->
+    run_ablation(),
+    run_scalability_matrix(),
+    ok.
+
+%% ===================================================================
+%% True Independently Measured 10-Stage Pipeline Ablation (Fig. 2)
+%% ===================================================================
+
+run_ablation() ->
+    run_ablation(10000, 10).
+
+run_ablation(IterationsPerRun, KRuns) ->
+    application:start(sasl),
+    application:ensure_all_started(sofia),
+    catch sofia_tracer:clear(),
+    ok = sofia_rate_limiter:set_sla(<<"abl_client">>, 1.0e9, 1.0e9),
+    ok = sofia_auth:set_client_secret(<<"abl_client">>, <<"abl_secret">>),
+
+    WorkerPid = spawn(fun L() ->
+        receive
+            {'$gen_call', From, _Req} ->
+                gen_server:reply(From, {ok, ok}),
+                L();
+            stop -> ok;
+            _ -> L()
+        end
+    end),
+    Contract = #{
+        methods => #{
+            invoke => #{
+                input_schema => #{
+                    patient_id => binary,
+                    billing_cents => integer
+                }
+            }
+        }
+    },
+    ok = sofia_registry:register_service(abl_svc, WorkerPid, Contract),
+    Payload = #{patient_id => <<"pat_1">>, billing_cents => 100},
+    Rules = #{billing_cents => amount, patient_id => customer_ref},
+    AuthBody = <<"{\"patient_id\":\"pat_1\",\"billing_cents\":100}">>,
+    TsBin = integer_to_binary(erlang:system_time(second)),
+    {ok, SigHex} = sofia_auth:sign_payload(<<"abl_client">>, TsBin, AuthBody),
+    RouterFun = fun(_P, Pids) -> {ok, hd(Pids)} end,
+    SagaSteps = [
+        {fun() -> {ok, s1} end, fun(_) -> ok end},
+        {fun() -> {ok, s2} end, fun(_) -> ok end}
+    ],
+    sofia_breaker:reset(abl_breaker),
+
+    %% Stage definitions in actual Fig. 2 execution order (cumulative pipelines)
+    StageFuns = [
+        {0, "raw_actor_call", "Raw Actor Call (gen_server:call)",
+         fun() -> {ok, ok} = gen_server:call(WorkerPid, {invoke, Payload}) end},
+        {1, "plus_breaker", "+ Circuit Breaker (sofia_breaker)",
+         fun() -> {ok, _} = sofia_breaker:call(abl_breaker, fun() -> gen_server:call(WorkerPid, {invoke, Payload}) end) end},
+        {2, "plus_registry", "+ Service Discovery (sofia_registry)",
+         fun() ->
+             {ok, P} = sofia_registry:discover(abl_svc),
+             {ok, _} = sofia_breaker:call(abl_breaker, fun() -> gen_server:call(P, {invoke, Payload}) end)
+         end},
+        {3, "plus_contract", "+ Contract Validation (sofia_contract)",
+         fun() ->
+             ok = sofia_contract:validate_request(Contract, invoke, Payload),
+             {ok, P} = sofia_registry:discover(abl_svc),
+             {ok, _} = sofia_breaker:call(abl_breaker, fun() -> gen_server:call(P, {invoke, Payload}) end)
+         end},
+        {4, "plus_transformer", "+ Payload Transform (sofia_transformer)",
+         fun() ->
+             _N = sofia_transformer:transform(Payload, Rules),
+             ok = sofia_contract:validate_request(Contract, invoke, Payload),
+             {ok, P} = sofia_registry:discover(abl_svc),
+             {ok, _} = sofia_breaker:call(abl_breaker, fun() -> gen_server:call(P, {invoke, Payload}) end)
+         end},
+        {5, "plus_router_ewma", "+ QoS Dynamic Routing (sofia_router EWMA)",
+         fun() ->
+             _N = sofia_transformer:transform(Payload, Rules),
+             ok = sofia_contract:validate_request(Contract, invoke, Payload),
+             {ok, P} = sofia_router:route(abl_svc, Payload, RouterFun),
+             {ok, _} = sofia_breaker:call(abl_breaker, fun() -> gen_server:call(P, {invoke, Payload}) end)
+         end},
+        {6, "plus_rate_limiter", "+ Rate Limiter (sofia_rate_limiter Mnesia Tx)",
+         fun() ->
+             ok = sofia_rate_limiter:check_rate(<<"abl_client">>),
+             _N = sofia_transformer:transform(Payload, Rules),
+             ok = sofia_contract:validate_request(Contract, invoke, Payload),
+             {ok, P} = sofia_router:route(abl_svc, Payload, RouterFun),
+             {ok, _} = sofia_breaker:call(abl_breaker, fun() -> gen_server:call(P, {invoke, Payload}) end)
+         end},
+        {7, "plus_hmac_auth", "+ HMAC Ingress Auth (sofia_auth)",
+         fun() ->
+             ok = sofia_rate_limiter:check_rate(<<"abl_client">>),
+             ok = sofia_auth:verify_payload(<<"abl_client">>, TsBin, SigHex, AuthBody),
+             _N = sofia_transformer:transform(Payload, Rules),
+             ok = sofia_contract:validate_request(Contract, invoke, Payload),
+             {ok, P} = sofia_router:route(abl_svc, Payload, RouterFun),
+             {ok, _} = sofia_breaker:call(abl_breaker, fun() -> gen_server:call(P, {invoke, Payload}) end)
+         end},
+        {8, "plus_tracer", "+ Distributed Tracing Span (sofia_tracer)",
+         fun() ->
+             ok = sofia_rate_limiter:check_rate(<<"abl_client">>),
+             ok = sofia_auth:verify_payload(<<"abl_client">>, TsBin, SigHex, AuthBody),
+             _N = sofia_transformer:transform(Payload, Rules),
+             ok = sofia_contract:validate_request(Contract, invoke, Payload),
+             {ok, P} = sofia_router:route(abl_svc, Payload, RouterFun),
+             {ok, _} = sofia_breaker:call(abl_breaker, fun() -> gen_server:call(P, {invoke, Payload}) end),
+             Tid = sofia_tracer:generate_id(),
+             {ok, Sid} = sofia_tracer:start_span(Tid, abl_svc, undefined),
+             ok = sofia_tracer:end_span(Tid, Sid)
+         end},
+        {9, "plus_saga_wal", "+ Saga WAL Orchestration (sofia_saga)",
+         fun() ->
+             ok = sofia_rate_limiter:check_rate(<<"abl_client">>),
+             ok = sofia_auth:verify_payload(<<"abl_client">>, TsBin, SigHex, AuthBody),
+             _N = sofia_transformer:transform(Payload, Rules),
+             ok = sofia_contract:validate_request(Contract, invoke, Payload),
+             {ok, P} = sofia_router:route(abl_svc, Payload, RouterFun),
+             {ok, _} = sofia_breaker:call(abl_breaker, fun() -> gen_server:call(P, {invoke, Payload}) end),
+             {ok, _} = sofia_saga:execute(SagaSteps),
+             Tid = sofia_tracer:generate_id(),
+             {ok, Sid} = sofia_tracer:start_span(Tid, abl_svc, undefined),
+             ok = sofia_tracer:end_span(Tid, Sid)
+         end}
+    ],
+
+    io:format("~n=== 10-Stage Measured Pipeline Ablation (N_run=~b, K=~b) ===~n",
+              [IterationsPerRun, KRuns]),
+    {ResultsRev, _PrevMean} = lists:foldl(fun({Idx, Id, Label, Fun}, {Acc, PrevMean}) ->
+        %% Warmup
+        _ = [Fun() || _ <- lists:seq(1, min(100, max(10, IterationsPerRun div 20)))],
+        Runs = [
+            [begin
+                T1 = erlang:monotonic_time(nanosecond),
+                Fun(),
+                T2 = erlang:monotonic_time(nanosecond),
+                (T2 - T1) / 1000.0
+            end || _ <- lists:seq(1, IterationsPerRun)]
+         || _ <- lists:seq(1, KRuns)],
+        RunMeans = [mean(R) || R <- Runs],
+        Pooled = lists:append(Runs),
+        Sorted = lists:sort(Pooled),
+        NTotal = length(Sorted),
+        GrandMean = mean(Pooled),
+        RunStd = std_dev_sample(RunMeans),
+        CiMargin = 1.96 * RunStd / math:sqrt(float(KRuns)),
+        Delta = case Idx of 0 -> GrandMean; _ -> GrandMean - PrevMean end,
+        P50 = percentile(Sorted, NTotal, 0.50),
+        P99 = percentile(Sorted, NTotal, 0.99),
+        P999 = percentile(Sorted, NTotal, 0.999),
+        Max = lists:last(Sorted),
+        io:format("Stage ~b [~s]: Mean=~.2f us (95% CI [~.2f, ~.2f]) | Delta=~+.2f us | P50=~.2f | P99=~.2f | Max=~.2f~n",
+                  [Idx, Label, GrandMean, GrandMean - CiMargin, GrandMean + CiMargin, Delta, P50, P99, Max]),
+        Entry = #{
+            stage => Idx,
+            id => Id,
+            label => Label,
+            n_run => IterationsPerRun,
+            k_runs => KRuns,
+            mean_us => GrandMean,
+            run_std_us => RunStd,
+            ci95_low_us => GrandMean - CiMargin,
+            ci95_high_us => GrandMean + CiMargin,
+            marginal_delta_us => Delta,
+            p50_us => P50,
+            p99_us => P99,
+            p99_9_us => P999,
+            max_us => Max
+        },
+        {[Entry | Acc], GrandMean}
+    end, {[], 0.0}, StageFuns),
+
+    Results = lists:reverse(ResultsRev),
+    write_ablation_json("benchmarks/results/ablation_results.json", Results, IterationsPerRun, KRuns),
+    ok = sofia_registry:deregister_service(abl_svc, WorkerPid),
+    WorkerPid ! stop,
+    ok.
+
+%% ===================================================================
+%% Multi-Dimensional Scalability Matrix (Clients, Services, Spans)
+%% ===================================================================
+
+run_scalability_matrix() ->
+    run_scalability_matrix(full).
+
+run_scalability_matrix(Mode) ->
+    application:start(sasl),
+    application:ensure_all_started(sofia),
+    catch sofia_tracer:clear(),
+
+    {ClientLevels, OpsPerClient, ServiceLevels, SpanLevels, RouteTrials} = case Mode of
+        quick ->
+            {[1, 4, 16], 100, [10, 50, 200], [0, 200, 1000], 200};
+        _ ->
+            {[1, 4, 16, 64, 256, 1024], 200, [10, 100, 1000, 5000], [0, 1000, 5000, 20000], 1000}
+    end,
+
+    %% Axis 1: Client Concurrency Scaling
+    SvcPid = spawn(fun L() ->
+        receive
+            {'$gen_call', From, ping} -> gen_server:reply(From, pong), L();
+            stop -> ok;
+            _ -> L()
+        end
+    end),
+    ok = sofia_registry:register_service(scale_svc, SvcPid),
+    sofia_breaker:reset(scale_breaker),
+    io:format("~n=== Scalability Axis 1: Concurrent Clients ===~n"),
+    ClientResults = lists:map(fun(NumClients) ->
+        Parent = self(),
+        TotalOps = NumClients * OpsPerClient,
+        WallStart = erlang:monotonic_time(nanosecond),
+        Workers = [
+            spawn_link(fun() ->
+                Lats = [begin
+                    T1 = erlang:monotonic_time(nanosecond),
+                    {ok, P} = sofia_registry:discover(scale_svc),
+                    pong = sofia_breaker:call(scale_breaker, fun() -> gen_server:call(P, ping) end),
+                    T2 = erlang:monotonic_time(nanosecond),
+                    (T2 - T1) / 1000.0
+                end || _ <- lists:seq(1, OpsPerClient)],
+                Parent ! {done, self(), Lats}
+            end)
+         || _ <- lists:seq(1, NumClients)],
+        AllLats = lists:append([receive {done, W, L} -> L end || W <- Workers]),
+        WallEnd = erlang:monotonic_time(nanosecond),
+        ElapsedSec = erlang:max(1.0e-6, (WallEnd - WallStart) / 1.0e9),
+        Throughput = TotalOps / ElapsedSec,
+        Sorted = lists:sort(AllLats),
+        P50 = percentile(Sorted, length(Sorted), 0.50),
+        P99 = percentile(Sorted, length(Sorted), 0.99),
+        MemBytes = erlang:memory(total),
+        ProcCount = erlang:system_info(process_count),
+        io:format("Clients=~4b | Throughput=~8.0f req/s | P50=~6.2f us | P99=~6.2f us | Mem=~6.2f MB | Procs=~b~n",
+                  [NumClients, Throughput, P50, P99, MemBytes / 1048576.0, ProcCount]),
+        #{
+            clients => NumClients,
+            total_ops => TotalOps,
+            throughput_rps => Throughput,
+            p50_us => P50,
+            p99_us => P99,
+            mean_us => mean(AllLats),
+            beam_memory_mb => MemBytes / 1048576.0,
+            process_count => ProcCount
+        }
+    end, ClientLevels),
+    ok = sofia_registry:deregister_service(scale_svc, SvcPid),
+    SvcPid ! stop,
+
+    %% Axis 2: Registered Service Count Scaling
+    io:format("~n=== Scalability Axis 2: Registered Services ===~n"),
+    ServiceResults = lists:map(fun(NumServices) ->
+        Pids = [begin
+            P = spawn(fun L() -> receive stop -> ok; _ -> L() end end),
+            SvcName = list_to_atom("reg_scale_" ++ integer_to_list(I)),
+            ok = sofia_registry:register_service(SvcName, P, #{}, #{<<"tier">> => integer_to_binary(I rem 5)}),
+            {SvcName, P}
+        end || I <- lists:seq(1, NumServices)],
+        {TargetSvc, _} = hd(Pids),
+        DiscLats = [begin
+            T1 = erlang:monotonic_time(nanosecond),
+            {ok, _} = sofia_registry:discover(TargetSvc),
+            T2 = erlang:monotonic_time(nanosecond),
+            (T2 - T1) / 1000.0
+        end || _ <- lists:seq(1, RouteTrials)],
+        MetaLats = [begin
+            T1 = erlang:monotonic_time(nanosecond),
+            {ok, _} = sofia_registry:discover_by_metadata(TargetSvc, #{<<"tier">> => <<"1">>}),
+            T2 = erlang:monotonic_time(nanosecond),
+            (T2 - T1) / 1000.0
+        end || _ <- lists:seq(1, RouteTrials)],
+        MemBytes = erlang:memory(total),
+        DiscMean = mean(DiscLats),
+        MetaMean = mean(MetaLats),
+        io:format("Services=~4b | discover=~6.2f us | discover_meta=~6.2f us | Mem=~6.2f MB~n",
+                  [NumServices, DiscMean, MetaMean, MemBytes / 1048576.0]),
+        lists:foreach(fun({SvcName, P}) ->
+            sofia_registry:deregister_service(SvcName, P),
+            P ! stop
+        end, Pids),
+        #{
+            services => NumServices,
+            discover_mean_us => DiscMean,
+            discover_meta_mean_us => MetaMean,
+            beam_memory_mb => MemBytes / 1048576.0
+        }
+    end, ServiceLevels),
+
+    %% Axis 3: Telemetry Span Accumulation (Verifying O(1) EWMA Routing)
+    io:format("~n=== Scalability Axis 3: O(1) EWMA Routing vs. Stored Spans ===~n"),
+    ok = sofia_tracer:clear(),
+    ok = sofia_tracer:set_target_rate(1.0e9),
+    ok = sofia_tracer:set_max_memory(1.0e9),
+    EwmaPid = spawn(fun L() -> receive stop -> ok; _ -> L() end end),
+    ok = sofia_registry:register_service(ewma_route_svc, EwmaPid),
+    SimpleRouteFun = fun(_, Pids) -> {ok, hd(Pids)} end,
+    SpanResults = lists:map(fun(TargetSpanCount) ->
+        CurrentSpans = case mnesia:table_info(span, size) of
+            N when is_integer(N) -> N;
+            _ -> 0
+        end,
+        ToInsert = max(0, TargetSpanCount - CurrentSpans),
+        Tid = sofia_tracer:generate_id(),
+        lists:foreach(fun(_) ->
+            {ok, Sid} = sofia_tracer:start_span(Tid, ewma_route_svc, undefined),
+            ok = sofia_tracer:end_span(Tid, Sid)
+        end, lists:seq(1, ToInsert)),
+        RouteLats = [begin
+            T1 = erlang:monotonic_time(nanosecond),
+            {ok, _} = sofia_router:route(ewma_route_svc, #{}, SimpleRouteFun),
+            T2 = erlang:monotonic_time(nanosecond),
+            (T2 - T1) / 1000.0
+        end || _ <- lists:seq(1, RouteTrials)],
+        Sorted = lists:sort(RouteLats),
+        RouteMean = mean(RouteLats),
+        RouteP99 = percentile(Sorted, length(Sorted), 0.99),
+        SpanMemWords = mnesia:table_info(span, memory),
+        SpanMemMb = (SpanMemWords * erlang:system_info(wordsize)) / 1048576.0,
+        io:format("StoredSpans=~5b | route_mean=~6.2f us | route_p99=~6.2f us | span_mem=~6.2f MB~n",
+                  [TargetSpanCount, RouteMean, RouteP99, SpanMemMb]),
+        #{
+            stored_spans => TargetSpanCount,
+            route_mean_us => RouteMean,
+            route_p99_us => RouteP99,
+            span_table_mb => SpanMemMb
+        }
+    end, SpanLevels),
+    ok = sofia_registry:deregister_service(ewma_route_svc, EwmaPid),
+    EwmaPid ! stop,
+    ok = sofia_tracer:clear(),
+
+    write_scalability_json("benchmarks/results/scalability_results.json",
+                           ClientResults, ServiceResults, SpanResults),
+    ok.
+
+write_ablation_json(Path, Results, IterationsPerRun, KRuns) ->
+    ok = filelib:ensure_dir(Path),
+    Entries = [lists:flatten(io_lib:format(
+        "    {\n"
+        "      \"stage\": ~b,\n"
+        "      \"id\": \"~s\",\n"
+        "      \"label\": \"~s\",\n"
+        "      \"n_run\": ~b,\n"
+        "      \"k_runs\": ~b,\n"
+        "      \"mean_us\": ~.4f,\n"
+        "      \"run_std_us\": ~.4f,\n"
+        "      \"ci95_low_us\": ~.4f,\n"
+        "      \"ci95_high_us\": ~.4f,\n"
+        "      \"marginal_delta_us\": ~.4f,\n"
+        "      \"p50_us\": ~.4f,\n"
+        "      \"p99_us\": ~.4f,\n"
+        "      \"p99_9_us\": ~.4f,\n"
+        "      \"max_us\": ~.4f\n"
+        "    }",
+        [maps:get(stage, R), maps:get(id, R), maps:get(label, R),
+         maps:get(n_run, R), maps:get(k_runs, R), maps:get(mean_us, R),
+         maps:get(run_std_us, R), maps:get(ci95_low_us, R), maps:get(ci95_high_us, R),
+         maps:get(marginal_delta_us, R), maps:get(p50_us, R), maps:get(p99_us, R),
+         maps:get(p99_9_us, R), maps:get(max_us, R)]
+    )) || R <- Results],
+    Json = io_lib:format(
+        "{\n"
+        "  \"meta\": {\n"
+        "    \"otp_release\": \"~s\",\n"
+        "    \"erts_version\": \"~s\",\n"
+        "    \"n_run\": ~b,\n"
+        "    \"k_runs\": ~b,\n"
+        "    \"timestamp_utc\": ~b\n"
+        "  },\n"
+        "  \"stages\": [\n~s\n  ]\n"
+        "}\n",
+        [erlang:system_info(otp_release), erlang:system_info(version),
+         IterationsPerRun, KRuns, erlang:system_time(second),
+         string:join(Entries, ",\n")]
+    ),
+    ok = file:write_file(Path, Json),
+    io:format("Wrote ablation JSON to ~s~n", [Path]).
+
+write_scalability_json(Path, ClientRes, ServiceRes, SpanRes) ->
+    ok = filelib:ensure_dir(Path),
+    ClientJson = [lists:flatten(io_lib:format(
+        "    {\"clients\": ~b, \"total_ops\": ~b, \"throughput_rps\": ~.2f, \"mean_us\": ~.4f, \"p50_us\": ~.4f, \"p99_us\": ~.4f, \"beam_memory_mb\": ~.4f, \"process_count\": ~b}",
+        [maps:get(clients, R), maps:get(total_ops, R), maps:get(throughput_rps, R),
+         maps:get(mean_us, R), maps:get(p50_us, R), maps:get(p99_us, R),
+         maps:get(beam_memory_mb, R), maps:get(process_count, R)]
+    )) || R <- ClientRes],
+    ServiceJson = [lists:flatten(io_lib:format(
+        "    {\"services\": ~b, \"discover_mean_us\": ~.4f, \"discover_meta_mean_us\": ~.4f, \"beam_memory_mb\": ~.4f}",
+        [maps:get(services, R), maps:get(discover_mean_us, R),
+         maps:get(discover_meta_mean_us, R), maps:get(beam_memory_mb, R)]
+    )) || R <- ServiceRes],
+    SpanJson = [lists:flatten(io_lib:format(
+        "    {\"stored_spans\": ~b, \"route_mean_us\": ~.4f, \"route_p99_us\": ~.4f, \"span_table_mb\": ~.4f}",
+        [maps:get(stored_spans, R), maps:get(route_mean_us, R),
+         maps:get(route_p99_us, R), maps:get(span_table_mb, R)]
+    )) || R <- SpanRes],
+    Json = io_lib:format(
+        "{\n"
+        "  \"meta\": {\n"
+        "    \"otp_release\": \"~s\",\n"
+        "    \"erts_version\": \"~s\",\n"
+        "    \"timestamp_utc\": ~b\n"
+        "  },\n"
+        "  \"client_scaling\": [\n~s\n  ],\n"
+        "  \"service_scaling\": [\n~s\n  ],\n"
+        "  \"span_ewma_scaling\": [\n~s\n  ]\n"
+        "}\n",
+        [erlang:system_info(otp_release), erlang:system_info(version),
+         erlang:system_time(second),
+         string:join(ClientJson, ",\n"),
+         string:join(ServiceJson, ",\n"),
+         string:join(SpanJson, ",\n")]
+    ),
+    ok = file:write_file(Path, Json),
+    io:format("Wrote scalability JSON to ~s~n", [Path]).
 

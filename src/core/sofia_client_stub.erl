@@ -39,12 +39,12 @@ call_service(ServiceType, Request, BreakerOpts) ->
             {error, {service_discovery_failed, Reason}};
         {ok, ServicePid} ->
             MaxQueueLen = application:get_env(sofia, max_mailbox_size, 100),
-            case erlang:process_info(ServicePid, message_queue_len) of
-                {message_queue_len, Len} when Len > MaxQueueLen ->
+            case sofia_router:get_mailbox_len(ServicePid) of
+                {ok, Len} when Len > MaxQueueLen ->
                     {error, overloaded};
                 undefined ->
                     {error, service_dead};
-                _ ->
+                {ok, _} ->
                     InvocationFun = fun() ->
                         gen_server:call(ServicePid, Request)
                     end,

@@ -11,6 +11,7 @@ sofia_core_test_() ->
       fun test_config/0,
       fun test_contracts/0,
       fun test_tracer_sampling/0,
+      fun test_tracer_ewma/0,
       fun test_supervisor_flags/0,
       fun test_dlq_pruning/0,
       fun test_rate_limiter_reset/0
@@ -257,6 +258,40 @@ test_rate_limiter_reset() ->
     ?assertEqual({error, rate_limited}, sofia_rate_limiter:check_rate(Client)),
     ?assertEqual(ok, sofia_rate_limiter:reset_bucket(Client)),
     ?assertEqual(ok, sofia_rate_limiter:check_rate(Client)).
+
+test_tracer_ewma() ->
+    ok = sofia_tracer:clear(),
+    ?assertEqual(0, sofia_tracer:get_ewma_latency(ewma_svc, node())),
+
+    %% Start and end a span with measurable delay
+    TraceId = sofia_tracer:generate_id(),
+    {ok, SpanId1} = sofia_tracer:start_span(TraceId, ewma_svc, undefined),
+    timer:sleep(5),
+    ok = sofia_tracer:end_span(TraceId, SpanId1),
+    Ewma1 = sofia_tracer:get_ewma_latency(ewma_svc, node()),
+    ?assert(Ewma1 > 0),
+
+    %% Force adaptive sampling to 0.0 (drop Mnesia persistence) and verify EWMA still updates
+    ok = sofia_tracer:set_max_memory(10.0),
+    ?assertEqual({ok, 0.0}, sofia_tracer:get_sampling_rate()),
+    {ok, SpanId2} = sofia_tracer:start_span(TraceId, ewma_svc_dropped, undefined),
+    timer:sleep(5),
+    ok = sofia_tracer:end_span(TraceId, SpanId2),
+    EwmaDropped = sofia_tracer:get_ewma_latency(ewma_svc_dropped, node()),
+    ?assert(EwmaDropped > 0),
+    ok = sofia_tracer:set_max_memory(100000000.0),
+
+    %% Verify multi-node-safe mailbox inspection helper
+    TestPid = spawn(fun() -> receive stop -> ok end end),
+    TestPid ! m1,
+    TestPid ! m2,
+    ?assertEqual({ok, 2}, sofia_router:get_mailbox_len(TestPid)),
+    exit(TestPid, kill),
+    timer:sleep(20),
+    ?assertEqual(undefined, sofia_router:get_mailbox_len(TestPid)),
+
+    ok = sofia_tracer:clear(),
+    ?assertEqual(0, sofia_tracer:get_ewma_latency(ewma_svc, node())).
 
 
 

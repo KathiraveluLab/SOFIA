@@ -2,7 +2,7 @@
 -behaviour(gen_server).
 
 %% API
--export([start_link/0, route/3]).
+-export([start_link/0, route/3, get_mailbox_len/1]).
 
 %% gen_server callbacks
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, code_change/3]).
@@ -11,23 +11,28 @@
 
 -record(state, {}).
 
--record(span, {
-    span_id,
-    trace_id,
-    parent_span_id,
-    name,
-    node,
-    start_time,
-    end_time,
-    duration
-}).
-
 %% ===================================================================
 %% API functions
 %% ===================================================================
 
 start_link() ->
     gen_server:start_link({local, ?SERVER}, ?MODULE, [], []).
+
+%% @doc Safe mailbox length lookup for both local and remote BEAM Pids.
+%% Returns {ok, Len} for a live process or undefined if dead/unreachable.
+get_mailbox_len(Pid) when is_pid(Pid) ->
+    case node(Pid) =:= node() of
+        true ->
+            case erlang:process_info(Pid, message_queue_len) of
+                {message_queue_len, Len} -> {ok, Len};
+                undefined -> undefined
+            end;
+        false ->
+            case rpc:call(node(Pid), erlang, process_info, [Pid, message_queue_len], 1000) of
+                {message_queue_len, Len} -> {ok, Len};
+                _ -> undefined
+            end
+    end.
 
 %% Dynamically route payload to a specific service instance using QoS-aware ranking and a routing function
 route(ServiceType, Payload, RoutingKeyFun) ->
@@ -37,13 +42,12 @@ route(ServiceType, Payload, RoutingKeyFun) ->
         Pids ->
             MaxQueueLen = application:get_env(sofia, max_mailbox_size, 100),
             HealthyPids = lists:filter(fun(Pid) ->
-                case erlang:process_info(Pid, message_queue_len) of
-                    {message_queue_len, Len} when Len > MaxQueueLen -> false;
-                    undefined -> false;
-                    _ -> true
+                case get_mailbox_len(Pid) of
+                    {ok, Len} when Len =< MaxQueueLen -> true;
+                    _ -> false
                 end
             end, Pids),
-            %% Apply QoS sorting and filtering (based on breaker state, mailbox length, and tracing latency)
+            %% Apply QoS sorting and filtering (based on breaker state, mailbox length, and O(1) EWMA latency)
             case sort_by_qos(ServiceType, HealthyPids) of
                 [] ->
                     {error, overloaded};
@@ -63,18 +67,27 @@ route(ServiceType, Payload, RoutingKeyFun) ->
 %% ===================================================================
 
 sort_by_qos(ServiceType, Pids) ->
+    LocalNode = node(),
     PidsWithMetrics = [
         begin
             Node = node(Pid),
-            MailboxLen = case erlang:process_info(Pid, message_queue_len) of
-                {message_queue_len, L} -> L;
+            MailboxLen = case get_mailbox_len(Pid) of
+                {ok, L} -> L;
                 undefined -> 9999
             end,
-            BreakerState = case rpc:call(Node, sofia_breaker, get_state, [ServiceType]) of
-                {ok, State} -> State;
-                _ -> closed
+            BreakerState = case Node =:= LocalNode of
+                true ->
+                    case sofia_breaker:get_state(ServiceType) of
+                        {ok, State} -> State;
+                        _ -> closed
+                    end;
+                false ->
+                    case rpc:call(Node, sofia_breaker, get_state, [ServiceType], 1000) of
+                        {ok, State} -> State;
+                        _ -> closed
+                    end
             end,
-            AvgLatency = get_average_latency(ServiceType, Node),
+            AvgLatency = sofia_tracer:get_ewma_latency(ServiceType, Node),
             {Pid, BreakerState, MailboxLen, AvgLatency}
         end || Pid <- Pids
     ],
@@ -83,7 +96,7 @@ sort_by_qos(ServiceType, Pids) ->
     %% Lexicographical sort by:
     %% 1. Breaker state value (closed < half_open)
     %% 2. Mailbox queue length (shorter is better)
-    %% 3. Average execution latency (lower is better)
+    %% 3. EWMA execution latency (lower is better, O(1) ETS lookup)
     Sorted = lists:sort(fun({_, StateA, LenA, LatA}, {_, StateB, LenB, LatB}) ->
         ValA = {breaker_val(StateA), LenA, LatA},
         ValB = {breaker_val(StateB), LenB, LatB},
@@ -94,22 +107,6 @@ sort_by_qos(ServiceType, Pids) ->
 breaker_val(closed) -> 1;
 breaker_val(half_open) -> 2;
 breaker_val(open) -> 3.
-
-get_average_latency(ServiceType, Node) ->
-    F = fun() ->
-        Pattern = #span{name = ServiceType, node = Node, _ = '_'},
-        mnesia:match_object(Pattern)
-    end,
-    case mnesia:transaction(F) of
-        {atomic, Spans} ->
-            Durations = [D || #span{duration = D} <- Spans, D =/= undefined],
-            case Durations of
-                [] -> 0;
-                _ -> lists:sum(Durations) div length(Durations)
-            end;
-        _ ->
-            0
-    end.
 
 %% ===================================================================
 %% gen_server callbacks

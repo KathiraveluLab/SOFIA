@@ -1,0 +1,49 @@
+services:
+  redis:
+    image: redis:7.2.4-alpine
+    container_name: sofia-comp-redis
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "6379:6379"
+    cpus: "1.0"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+
+  consul:
+    image: hashicorp/consul:1.18.1
+    container_name: sofia-comp-consul
+    command: ["agent", "-dev", "-client", "0.0.0.0"]
+    ports:
+      - "8500:8500"
+    cpus: "1.0"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8500/v1/status/leader"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  backend:
+    image: python:3.12-alpine
+    container_name: sofia-comp-backend
+    volumes:
+      - ./backend_service.py:/app/backend_service.py:ro
+    command: ["python3", "/app/backend_service.py"]
+    expose:
+      - "9000"
+    cpus: "1.0"
+
+  envoy:
+    image: envoyproxy/envoy:v1.29.1
+    container_name: sofia-comp-envoy
+    depends_on:
+      - backend
+    volumes:
+      - ./envoy.yaml:/etc/envoy/envoy.yaml:ro
+    command: ["-c", "/etc/envoy/envoy.yaml", "--concurrency", "2"]
+    ports:
+      - "10000:10000"
+      - "9901:9901"
+    cpus: "1.0"

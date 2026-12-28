@@ -2,8 +2,12 @@
 -behaviour(gen_server).
 
 -export([start_link/0, start_span/3, start_span/4, end_span/2, get_trace/1, clear/0, generate_id/0,
-         get_sampling_rate/0, get_metrics/0, set_target_rate/1, set_max_memory/1]).
+         get_sampling_rate/0, get_metrics/0, set_target_rate/1, set_max_memory/1,
+         get_ewma_latency/2, reset_ewma/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, code_change/3]).
+
+-define(EWMA_TABLE, sofia_qos_ewma).
+-define(DEFAULT_EWMA_ALPHA, 0.2).
 
 -record(span, {
     span_id :: binary(),
@@ -19,10 +23,11 @@
 -record(state, {
     r_target = 1000.0 :: float(),       %% Target telemetry ingestion throughput (spans/sec)
     m_max = 100000000.0 :: float(),     %% Maximum Mnesia telemetry memory ceiling (bytes)
+    ewma_alpha = ?DEFAULT_EWMA_ALPHA :: float(), %% EWMA smoothing factor for O(1) QoS routing
     window_start = 0 :: integer(),      %% Microseconds/seconds timestamp of current window
     request_count = 0 :: integer(),     %% Count of span requests in current window
     r_current = 0.0 :: float(),         %% Observed request rate (spans/sec)
-    sampled_spans = #{} :: map()        %% Map of SpanId -> boolean() decision
+    sampled_spans = #{} :: map()        %% Map of SpanId -> {ShouldSample, Name, Node, StartTime}
 }).
 
 start_link() ->
@@ -67,14 +72,38 @@ set_target_rate(Rate) ->
 set_max_memory(MaxMem) ->
     gen_server:call(?MODULE, {set_max_memory, MaxMem}).
 
+%% @doc Lock-free O(1) lookup of EWMA latency (microseconds) for QoS routing.
+get_ewma_latency(ServiceName, Node) ->
+    case ets:whereis(?EWMA_TABLE) of
+        undefined ->
+            0;
+        _ ->
+            case ets:lookup(?EWMA_TABLE, {ServiceName, Node}) of
+                [{{ServiceName, Node}, Ewma}] -> round(Ewma);
+                [] -> 0
+            end
+    end.
+
+%% @doc Clear all cached EWMA latency estimates.
+reset_ewma() ->
+    case ets:whereis(?EWMA_TABLE) of
+        undefined -> ok;
+        _ ->
+            ets:delete_all_objects(?EWMA_TABLE),
+            ok
+    end.
+
 %% Gen_server callbacks
 init([]) ->
+    ensure_ewma_table(),
     RTarget = application:get_env(sofia, trace_target_rate, 1000.0),
     MMax = application:get_env(sofia, trace_max_memory, 100000000.0),
+    Alpha = application:get_env(sofia, qos_ewma_alpha, ?DEFAULT_EWMA_ALPHA),
     NowSec = erlang:system_time(second),
     {ok, #state{
         r_target = float(RTarget),
         m_max = float(MMax),
+        ewma_alpha = float(Alpha),
         window_start = NowSec,
         request_count = 0,
         r_current = 0.0,
@@ -100,7 +129,8 @@ handle_call({start_span, Span}, _From, State) ->
     Rand = rand:uniform(),
     ShouldSample = (Rand =< Sigma),
     SpanId = Span#span.span_id,
-    NewSampledMap = maps:put(SpanId, ShouldSample, State#state.sampled_spans),
+    SpanMeta = {ShouldSample, Span#span.name, Span#span.node, Span#span.start_time},
+    NewSampledMap = maps:put(SpanId, SpanMeta, State#state.sampled_spans),
 
     Reply = case ShouldSample of
         true ->
@@ -120,14 +150,24 @@ handle_call({start_span, Span}, _From, State) ->
     {reply, Reply, NewState};
 
 handle_call({end_span, TraceId, SpanId, EndTime}, _From, State) ->
-    ShouldSample = maps:get(SpanId, State#state.sampled_spans, true),
+    {ShouldSample, SpanName, SpanNode, StartTime} = case maps:find(SpanId, State#state.sampled_spans) of
+        {ok, {S, N, Nd, St}} -> {S, N, Nd, St};
+        error -> {true, undefined, node(), undefined}
+    end,
     NewSampledMap = maps:remove(SpanId, State#state.sampled_spans),
+    %% Always update O(1) ETS EWMA latency estimate even when span persistence is dropped by adaptive sampling
+    case StartTime of
+        undefined -> ok;
+        _ ->
+            DurationUs = erlang:max(0, EndTime - StartTime),
+            update_ewma(SpanName, SpanNode, DurationUs, State#state.ewma_alpha)
+    end,
     Res = case ShouldSample of
         true ->
             F = fun() ->
                 case mnesia:read(span, SpanId, write) of
                     [Span] when Span#span.trace_id =:= TraceId ->
-                        Duration = EndTime - Span#span.start_time,
+                        Duration = erlang:max(0, EndTime - Span#span.start_time),
                         UpdatedSpan = Span#span{end_time = EndTime, duration = Duration},
                         mnesia:write(span, UpdatedSpan, write),
                         ok;
@@ -169,6 +209,7 @@ handle_call({get_trace, TraceId}, _From, State) ->
 handle_call(clear, _From, State) ->
     F = fun() -> mnesia:clear_table(span) end,
     mnesia:transaction(F),
+    reset_ewma(),
     {reply, ok, State#state{sampled_spans = #{}}};
 
 handle_call(get_sampling_rate, _From, State) ->
@@ -230,5 +271,31 @@ calculate_sigma(RCurrent, RTarget, MMnesia, MMax) ->
         true -> 1.0
     end,
     erlang:max(0.0, erlang:min(1.0, RateFactor * MemFactor)).
+
+ensure_ewma_table() ->
+    case ets:whereis(?EWMA_TABLE) of
+        undefined ->
+            ets:new(?EWMA_TABLE, [named_table, public, set,
+                                  {read_concurrency, true},
+                                  {write_concurrency, true}]),
+            ok;
+        _ ->
+            ok
+    end.
+
+update_ewma(undefined, _Node, _DurationUs, _Alpha) ->
+    ok;
+update_ewma(Name, Node, DurationUs, Alpha) ->
+    ensure_ewma_table(),
+    Key = {Name, Node},
+    Sample = float(DurationUs),
+    NewEwma = case ets:lookup(?EWMA_TABLE, Key) of
+        [{Key, OldEwma}] ->
+            Alpha * Sample + (1.0 - Alpha) * OldEwma;
+        [] ->
+            Sample
+    end,
+    ets:insert(?EWMA_TABLE, {Key, NewEwma}),
+    ok.
 
 

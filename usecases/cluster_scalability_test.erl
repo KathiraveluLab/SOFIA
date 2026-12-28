@@ -116,8 +116,8 @@ run(NodeCount) when is_integer(NodeCount), NodeCount >= 1 ->
     Path = "benchmarks/results/cluster_node_" ++ integer_to_list(NodeCount) ++ ".json",
     ok = filelib:ensure_dir(Path),
     ok = file:write_file(Path, Entry ++ "\n"),
-    io:format("M=~b | Disc=~.2f us | QoSRoute=~.2f us | ConfigSync=~.2f us | Thr=~.0f req/s | AvgMem=~.2f MB~n",
-              [NodeCount, mean(DiscLats), mean(RouteLats), mean(CfgLats), Throughput, AvgMemMb]),
+    io:format("M=~b | Disc=~.2f us | QoSRoute=~.2f us | ConfigSync=~.2f us | Thr=~b req/s | AvgMem=~.2f MB~n",
+              [NodeCount, mean(DiscLats), mean(RouteLats), mean(CfgLats), round(Throughput), AvgMemMb]),
     ok.
 
 wait_for_node(_Node, 0) -> {error, timeout};

@@ -240,10 +240,10 @@ benchmark_uc(Name, Id, PayloadBytes, SLATargetUs, Stages, TotalPerRun, Concurren
 
     io:format("~s (payload=~bB, N=~b, K=~b, c=~b):~n"
               "  Mean: ~.2f us (95% CI [~.2f, ~.2f]) | P50: ~.2f | P99: ~.2f | P99.9: ~.2f | Max: ~.2f us~n"
-              "  SLA (<~b us): ~.2f% (Violations: ~b/~b) | Throughput: ~.0f req/s~n",
+              "  SLA (<~b us): ~.2f% (Violations: ~b/~b) | Throughput: ~b req/s~n",
               [Name, PayloadBytes, NTotal, KRuns, Concurrency,
                GrandMean, CiLow, CiHigh, P50, P99, P999, Max,
-               round(SLATargetUs), SLAComp, Violations, NTotal, MeanThroughput]),
+               round(SLATargetUs), SLAComp, Violations, NTotal, round(MeanThroughput)]),
 
     #{
         id => Id,

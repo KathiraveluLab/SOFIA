@@ -145,7 +145,7 @@ def stats_summary(runs: List[List[float]]) -> Dict[str, float]:
     }
 
 
-def setup_dependencies(redis_cli: RedisRespClient, consul_conn: http.client.HTTPConnection):
+def setup_dependencies(redis_cli: RedisRespClient, consul_conn: http.client.HTTPConnection, envoy_port: int = 10000):
     redis_cli.cmd("SET", "auth:comp_client", "comp_shared_secret")
     sha = redis_cli.cmd("SCRIPT", "LOAD", TOKEN_BUCKET_LUA)
     if isinstance(sha, bytes):
@@ -169,7 +169,7 @@ def setup_dependencies(redis_cli: RedisRespClient, consul_conn: http.client.HTTP
         "ID": "payment_processor_1",
         "Name": "payment_processor",
         "Address": "127.0.0.1",
-        "Port": 10000,
+        "Port": envoy_port,
     }
     consul_conn.request("PUT", "/v1/agent/service/register", json.dumps(svc_reg))
     consul_conn.getresponse().read()
@@ -211,12 +211,20 @@ def collect_docker_stats() -> Dict[str, dict]:
     return out
 
 
-def run_benchmark(per_run: int, k_runs: int, output_path: str):
-    redis_cli = RedisRespClient("127.0.0.1", 6379)
-    consul_conn = http.client.HTTPConnection("127.0.0.1", 8500, timeout=5.0)
-    envoy_conn = http.client.HTTPConnection("127.0.0.1", 10000, timeout=5.0)
+class NoDelayHTTPConnection(http.client.HTTPConnection):
+    def connect(self):
+        super().connect()
+        if self.sock is not None:
+            self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
-    lua_sha = setup_dependencies(redis_cli, consul_conn)
+
+def run_benchmark(per_run: int, k_runs: int, output_path: str,
+                  redis_port: int = 6379, consul_port: int = 8500, envoy_port: int = 10000):
+    redis_cli = RedisRespClient("127.0.0.1", redis_port)
+    consul_conn = NoDelayHTTPConnection("127.0.0.1", consul_port, timeout=5.0)
+    envoy_conn = NoDelayHTTPConnection("127.0.0.1", envoy_port, timeout=5.0)
+
+    lua_sha = setup_dependencies(redis_cli, consul_conn, envoy_port)
 
     payload = {"patient_id": "pat_9901", "billing_cents": 12500, "method": "stripe"}
     body_bytes = json.dumps(payload).encode("utf-8")
@@ -318,6 +326,7 @@ def run_benchmark(per_run: int, k_runs: int, output_path: str):
         stage_runs["total_composite"].append(totals)
         for k, vals in per_stage.items():
             stage_runs[k].append(vals)
+        print(f"  Run {_run_idx + 1}/{k_runs}: mean={mean(totals):.2f} us | thr={per_run / elapsed_s:.1f} req/s", flush=True)
 
     container_stats = collect_docker_stats()
     redis_cli.close()
@@ -360,8 +369,12 @@ def main():
         type=str,
         default=os.path.join("benchmarks", "results", "competing_stack_results.json"),
     )
+    parser.add_argument("--redis-port", type=int, default=6379)
+    parser.add_argument("--consul-port", type=int, default=8500)
+    parser.add_argument("--envoy-port", type=int, default=10000)
     args = parser.parse_args()
-    run_benchmark(args.per_run, args.runs, args.output)
+    run_benchmark(args.per_run, args.runs, args.output,
+                  args.redis_port, args.consul_port, args.envoy_port)
 
 
 if __name__ == "__main__":

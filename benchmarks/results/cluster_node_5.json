@@ -1,0 +1,1 @@
+{"nodes": 5, "discovery_mean_us": 130.3415, "discovery_p99_us": 705.2310, "qos_route_mean_us": 670.0007, "qos_route_p99_us": 1708.4700, "config_sync_mean_us": 342.6277, "config_sync_p99_us": 1416.1510, "throughput_rps": 7534.01, "avg_node_memory_mb": 35.3026}

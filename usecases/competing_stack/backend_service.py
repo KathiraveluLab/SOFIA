@@ -2,7 +2,19 @@
 """Minimal multi-threaded HTTP backend simulating the payment processor service."""
 
 import json
+import socket
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class NoDelayThreadingHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+
+    def finish_request(self, request, client_address):
+        try:
+            request.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except OSError:
+            pass
+        super().finish_request(request, client_address)
 
 
 class PaymentHandler(BaseHTTPRequestHandler):
@@ -52,7 +64,7 @@ class PaymentHandler(BaseHTTPRequestHandler):
 
 
 def main():
-    server = ThreadingHTTPServer(("0.0.0.0", 9000), PaymentHandler)
+    server = NoDelayThreadingHTTPServer(("0.0.0.0", 9000), PaymentHandler)
     print("Payment backend listening on :9000", flush=True)
     server.serve_forever()
 

@@ -1,0 +1,80 @@
+{
+  "meta": {
+    "cloudi_version": "2.0.7",
+    "otp_release": "25",
+    "per_run": 5000,
+    "k_runs": 10,
+    "timestamp_utc": 1798433632,
+    "environment": "Same Ubuntu 24.04 / Erlang OTP container"
+  },
+  "cloudi": {
+    "boot_ms": 486.7,
+    "beam_memory_mb": 37.1489,
+    "total_samples": 50000,
+    "mean_us": 7.4468,
+    "run_std_us": 0.2582,
+    "ci95_low_us": 7.2868,
+    "ci95_high_us": 7.6068,
+    "p50_us": 6.198,
+    "p99_us": 30.285,
+    "p99_9_us": 130.059,
+    "max_us": 903.443,
+    "client_throughput": [
+      {
+        "clients": 1,
+        "throughput_rps": 43962.79
+      },
+      {
+        "clients": 4,
+        "throughput_rps": 71572.6
+      },
+      {
+        "clients": 16,
+        "throughput_rps": 83208.07
+      },
+      {
+        "clients": 64,
+        "throughput_rps": 88919.98
+      },
+      {
+        "clients": 256,
+        "throughput_rps": 77352.58
+      }
+    ]
+  },
+  "sofia": {
+    "boot_ms": 178.68,
+    "beam_memory_mb": 29.6823,
+    "total_samples": 50000,
+    "mean_us": 3.2358,
+    "run_std_us": 0.2144,
+    "ci95_low_us": 3.1029,
+    "ci95_high_us": 3.3687,
+    "p50_us": 2.66,
+    "p99_us": 11.376,
+    "p99_9_us": 81.931,
+    "max_us": 742.739,
+    "client_throughput": [
+      {
+        "clients": 1,
+        "throughput_rps": 271638.0
+      },
+      {
+        "clients": 4,
+        "throughput_rps": 298998.13
+      },
+      {
+        "clients": 16,
+        "throughput_rps": 394815.87
+      },
+      {
+        "clients": 64,
+        "throughput_rps": 379739.61
+      },
+      {
+        "clients": 256,
+        "throughput_rps": 11762.62
+      }
+    ]
+  }
+}

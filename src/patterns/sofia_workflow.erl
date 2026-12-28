@@ -3,7 +3,7 @@
 
 %% @doc Parses a YAML directed hypergraph representation of a service workflow.
 parse_yaml(YamlStr) ->
-    Lines = string:lexemes(YamlStr, "\r\n"),
+    Lines = [string:trim(L) || L <- string:split(YamlStr, "\n", all)],
     parse_lines(Lines, undefined, undefined, []).
 
 parse_lines([], Name, _CurrentSource, Edges) ->

@@ -1,0 +1,27 @@
+{
+  "meta": {
+    "otp_release": "27",
+    "erts_version": "15.2.7.16",
+    "timestamp_utc": 1798431727
+  },
+  "client_scaling": [
+    {"clients": 1, "total_ops": 200, "throughput_rps": 204219.38, "mean_us": 4.3756, "p50_us": 2.7270, "p99_us": 18.0000, "beam_memory_mb": 556.7029, "process_count": 127},
+    {"clients": 4, "total_ops": 800, "throughput_rps": 197324.28, "mean_us": 16.9704, "p50_us": 9.6680, "p99_us": 187.3840, "beam_memory_mb": 556.7366, "process_count": 127},
+    {"clients": 16, "total_ops": 3200, "throughput_rps": 197550.75, "mean_us": 71.1587, "p50_us": 44.3380, "p99_us": 514.8320, "beam_memory_mb": 557.1105, "process_count": 127},
+    {"clients": 64, "total_ops": 12800, "throughput_rps": 7903.11, "mean_us": 6480.1482, "p50_us": 4516.5680, "p99_us": 29630.5360, "beam_memory_mb": 552.0067, "process_count": 127},
+    {"clients": 256, "total_ops": 51200, "throughput_rps": 15341.16, "mean_us": 15453.3900, "p50_us": 14654.3730, "p99_us": 65807.3570, "beam_memory_mb": 552.8173, "process_count": 127},
+    {"clients": 1024, "total_ops": 204800, "throughput_rps": 39537.26, "mean_us": 24112.5898, "p50_us": 4671.9050, "p99_us": 108770.3270, "beam_memory_mb": 559.0666, "process_count": 127}
+  ],
+  "service_scaling": [
+    {"services": 10, "discover_mean_us": 0.2729, "discover_meta_mean_us": 61.9437, "beam_memory_mb": 576.2981},
+    {"services": 100, "discover_mean_us": 0.2987, "discover_meta_mean_us": 60.9242, "beam_memory_mb": 577.1740},
+    {"services": 1000, "discover_mean_us": 0.2044, "discover_meta_mean_us": 83.8496, "beam_memory_mb": 576.7107},
+    {"services": 5000, "discover_mean_us": 0.1877, "discover_meta_mean_us": 187.8346, "beam_memory_mb": 592.5336}
+  ],
+  "span_ewma_scaling": [
+    {"stored_spans": 0, "route_mean_us": 0.9004, "route_p99_us": 5.4130, "span_table_mb": 8.9276},
+    {"stored_spans": 1000, "route_mean_us": 1.0176, "route_p99_us": 1.3370, "span_table_mb": 8.9276},
+    {"stored_spans": 5000, "route_mean_us": 1.1517, "route_p99_us": 5.8510, "span_table_mb": 8.9276},
+    {"stored_spans": 20000, "route_mean_us": 0.9261, "route_p99_us": 1.1970, "span_table_mb": 8.9276}
+  ]
+}

@@ -33,10 +33,21 @@ run_bench() ->
     run_bench(5000, 10).
 
 run_bench(PerRun, KRuns) ->
+    %% Create minimal empty CloudI config so boot measures pure CloudI core + 1 echo service
+    ConfPath = "/tmp/bench_cloudi.conf",
+    ok = file:write_file(ConfPath, ""),
+    application:set_env(cloudi_x_cpg, node_type, all),
+    application:set_env(cloudi_x_cpg, group_storage, cloudi_x_trie),
+    application:set_env(cloudi_x_cpg, scope, [cpg_default_scope]),
+    application:set_env(cloudi_core, uuid_v1_variant, rfc4122),
+    application:set_env(cloudi_core, monkey_latency, false),
+    application:set_env(cloudi_core, monkey_chaos, false),
+    application:set_env(cloudi_core, configuration, ConfPath),
+
     %% Measure cold-boot startup of CloudI internal service API
     BootStart = erlang:monotonic_time(nanosecond),
-    ok = cloudi_core_i_app:start(normal, []),
-    {ok, _ServiceId} = cloudi_service_api:services_add(
+    {ok, _} = application:ensure_all_started(cloudi_core),
+    {ok, [_ServiceId]} = cloudi_service_api:services_add(
         [[{prefix, "/bench/"},
           {module, ?MODULE},
           {count_process, 1}]],

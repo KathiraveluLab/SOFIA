@@ -1,0 +1,62 @@
+{
+  "meta": {
+    "max_nodes": 5
+  },
+  "cluster_scaling": [
+    {
+      "nodes": 1,
+      "discovery_mean_us": 235.2513,
+      "discovery_p99_us": 755.478,
+      "qos_route_mean_us": 110.304,
+      "qos_route_p99_us": 288.919,
+      "config_sync_mean_us": 192.0834,
+      "config_sync_p99_us": 646.187,
+      "throughput_rps": 3333.29,
+      "avg_node_memory_mb": 35.2048
+    },
+    {
+      "nodes": 2,
+      "discovery_mean_us": 235.219,
+      "discovery_p99_us": 617.229,
+      "qos_route_mean_us": 735.6291,
+      "qos_route_p99_us": 1888.704,
+      "config_sync_mean_us": 211.8585,
+      "config_sync_p99_us": 659.199,
+      "throughput_rps": 5338.33,
+      "avg_node_memory_mb": 35.4059
+    },
+    {
+      "nodes": 3,
+      "discovery_mean_us": 260.135,
+      "discovery_p99_us": 1256.174,
+      "qos_route_mean_us": 637.5102,
+      "qos_route_p99_us": 1717.41,
+      "config_sync_mean_us": 145.9006,
+      "config_sync_p99_us": 703.823,
+      "throughput_rps": 4373.04,
+      "avg_node_memory_mb": 35.3311
+    },
+    {
+      "nodes": 4,
+      "discovery_mean_us": 232.6258,
+      "discovery_p99_us": 845.582,
+      "qos_route_mean_us": 641.9702,
+      "qos_route_p99_us": 1816.399,
+      "config_sync_mean_us": 240.3324,
+      "config_sync_p99_us": 1171.475,
+      "throughput_rps": 6626.57,
+      "avg_node_memory_mb": 35.289
+    },
+    {
+      "nodes": 5,
+      "discovery_mean_us": 130.3415,
+      "discovery_p99_us": 705.231,
+      "qos_route_mean_us": 670.0007,
+      "qos_route_p99_us": 1708.47,
+      "config_sync_mean_us": 342.6277,
+      "config_sync_p99_us": 1416.151,
+      "throughput_rps": 7534.01,
+      "avg_node_memory_mb": 35.3026
+    }
+  ]
+}

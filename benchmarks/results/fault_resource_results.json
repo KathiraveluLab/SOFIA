@@ -1,0 +1,15 @@
+{
+  "meta": {
+    "otp_release": "27",
+    "erts_version": "15.2.7.16",
+    "timestamp_utc": 1798431637
+  },
+  "cold_boot_ms": 1.4008,
+  "single_actor_bytes": 2624,
+  "single_actor_kb": 2.5625,
+  "beam_mem_before_10k_mb": 84.5019,
+  "beam_mem_with_10k_mb": 109.5135,
+  "beam_delta_10k_mb": 25.0116,
+  "supervisor_one_for_all_recovery_ms": 1.2117,
+  "breaker_open_fast_fail_us": 0.2596
+}

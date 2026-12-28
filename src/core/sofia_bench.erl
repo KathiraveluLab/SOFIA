@@ -1,7 +1,7 @@
 -module(sofia_bench).
 -export([run/0, run_ablation/0, run_ablation/2,
          run_scalability_matrix/0, run_scalability_matrix/1,
-         run_all_json/0]).
+         run_same_beam_echo/2, run_all_json/0]).
 
 run() ->
     io:format("Starting SOFIA Benchmarks...~n"),
@@ -462,6 +462,117 @@ percentile(Sorted, Len, P) ->
 run_all_json() ->
     run_ablation(),
     run_scalability_matrix(),
+    ok.
+
+%% ===================================================================
+%% Same-BEAM Head-to-Head Echo Benchmark (paired with CloudI harness)
+%% ===================================================================
+
+run_same_beam_echo(PerRun, KRuns)
+  when is_integer(PerRun), PerRun > 0,
+       is_integer(KRuns), KRuns > 0 ->
+    BootStart = erlang:monotonic_time(nanosecond),
+    application:start(sasl),
+    application:ensure_all_started(sofia),
+    EchoPid = spawn(fun L() ->
+        receive
+            {'$gen_call', From, {echo, Payload}} ->
+                gen_server:reply(From, {ok, Payload}),
+                L();
+            stop -> ok;
+            _ -> L()
+        end
+    end),
+    ok = sofia_registry:register_service(cloudi_parity_echo, EchoPid),
+    BootEnd = erlang:monotonic_time(nanosecond),
+    BootMs = (BootEnd - BootStart) / 1.0e6,
+
+    Payload = <<"ping">>,
+    %% Warmup
+    lists:foreach(fun(_) ->
+        {ok, P} = sofia_registry:discover(cloudi_parity_echo),
+        {ok, Payload} = gen_server:call(P, {echo, Payload})
+    end, lists:seq(1, 100)),
+
+    %% K independent runs of service discovery + internal request-reply
+    Runs = [
+        [begin
+            T1 = erlang:monotonic_time(nanosecond),
+            {ok, P} = sofia_registry:discover(cloudi_parity_echo),
+            {ok, Payload} = gen_server:call(P, {echo, Payload}),
+            T2 = erlang:monotonic_time(nanosecond),
+            (T2 - T1) / 1000.0
+        end || _ <- lists:seq(1, PerRun)]
+     || _ <- lists:seq(1, KRuns)],
+
+    RunMeans = [mean(R) || R <- Runs],
+    Pooled = lists:sort(lists:append(Runs)),
+    NTotal = length(Pooled),
+    GMean = mean(Pooled),
+    RStd = std_dev_sample(RunMeans),
+    CiMargin = 1.96 * RStd / math:sqrt(float(KRuns)),
+    MemMb = erlang:memory(total) / 1048576.0,
+
+    %% Concurrent client throughput scaling (matches CloudI harness levels)
+    ClientLevels = [1, 4, 16, 64, 256],
+    ThrEntries = lists:map(fun(NumClients) ->
+        OpsPerClient = 100,
+        Parent = self(),
+        Wall0 = erlang:monotonic_time(nanosecond),
+        Workers = [spawn_link(fun() ->
+            lists:foreach(fun(_) ->
+                {ok, P} = sofia_registry:discover(cloudi_parity_echo),
+                {ok, Payload} = gen_server:call(P, {echo, Payload})
+            end, lists:seq(1, OpsPerClient)),
+            Parent ! {done, self()}
+        end) || _ <- lists:seq(1, NumClients)],
+        [receive {done, W} -> ok end || W <- Workers],
+        Wall1 = erlang:monotonic_time(nanosecond),
+        ElapsedSec = erlang:max(1.0e-6, (Wall1 - Wall0) / 1.0e9),
+        Thr = (NumClients * OpsPerClient) / ElapsedSec,
+        lists:flatten(io_lib:format("{\"clients\": ~b, \"throughput_rps\": ~.2f}", [NumClients, Thr]))
+    end, ClientLevels),
+
+    ok = sofia_registry:deregister_service(cloudi_parity_echo, EchoPid),
+    EchoPid ! stop,
+
+    OutPath = "benchmarks/results/sofia_same_beam_raw.json",
+    ok = filelib:ensure_dir(OutPath),
+    Json = io_lib:format(
+        "{\n"
+        "  \"meta\": {\n"
+        "    \"runtime\": \"SOFIA in-process Erlang/OTP\",\n"
+        "    \"otp_release\": \"~s\",\n"
+        "    \"per_run\": ~b,\n"
+        "    \"k_runs\": ~b,\n"
+        "    \"timestamp_utc\": ~b\n"
+        "  },\n"
+        "  \"sofia\": {\n"
+        "    \"boot_ms\": ~.2f,\n"
+        "    \"beam_memory_mb\": ~.4f,\n"
+        "    \"total_samples\": ~b,\n"
+        "    \"mean_us\": ~.4f,\n"
+        "    \"run_std_us\": ~.4f,\n"
+        "    \"ci95_low_us\": ~.4f,\n"
+        "    \"ci95_high_us\": ~.4f,\n"
+        "    \"p50_us\": ~.4f,\n"
+        "    \"p99_us\": ~.4f,\n"
+        "    \"p99_9_us\": ~.4f,\n"
+        "    \"max_us\": ~.4f,\n"
+        "    \"client_throughput\": [~s]\n"
+        "  }\n"
+        "}\n",
+        [erlang:system_info(otp_release), PerRun, KRuns, erlang:system_time(second),
+         BootMs, MemMb, NTotal, GMean, RStd,
+         GMean - CiMargin, GMean + CiMargin,
+         percentile(Pooled, NTotal, 0.50), percentile(Pooled, NTotal, 0.99),
+         percentile(Pooled, NTotal, 0.999), lists:last(Pooled),
+         string:join(ThrEntries, ", ")]
+    ),
+    ok = file:write_file(OutPath, Json),
+    io:format("SOFIA Same-BEAM Mean=~.2f us (95% CI [~.2f, ~.2f]) | P50=~.2f | P99=~.2f | Boot=~.2f ms | Mem=~.2f MB~n",
+              [GMean, GMean - CiMargin, GMean + CiMargin,
+               percentile(Pooled, NTotal, 0.50), percentile(Pooled, NTotal, 0.99), BootMs, MemMb]),
     ok.
 
 %% ===================================================================

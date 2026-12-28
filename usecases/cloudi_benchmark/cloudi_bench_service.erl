@@ -123,7 +123,7 @@ run_bench(PerRun, KRuns) ->
          percentile(Pooled, 0.999), lists:last(Pooled),
          string:join(ThrEntries, ", ")]
     ),
-    OutPath = "benchmarks/results/cloudi_comparison.json",
+    OutPath = "benchmarks/results/cloudi_raw.json",
     ok = filelib:ensure_dir(OutPath),
     ok = file:write_file(OutPath, Json),
     io:format("CloudI Mean=~.2f us (95% CI [~.2f, ~.2f]) | P50=~.2f | P99=~.2f | Boot=~.2f ms | Mem=~.2f MB~n",

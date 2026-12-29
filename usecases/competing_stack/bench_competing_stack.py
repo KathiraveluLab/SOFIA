@@ -13,6 +13,7 @@ Uses only the Python standard library.
 """
 
 import argparse
+import concurrent.futures
 import hashlib
 import hmac
 import http.client
@@ -21,6 +22,7 @@ import math
 import os
 import socket
 import subprocess
+import threading
 import time
 from typing import Dict, List, Tuple
 
@@ -219,12 +221,13 @@ class NoDelayHTTPConnection(http.client.HTTPConnection):
 
 
 def run_benchmark(per_run: int, k_runs: int, output_path: str,
-                  redis_port: int = 6379, consul_port: int = 8500, envoy_port: int = 10000):
-    redis_cli = RedisRespClient("127.0.0.1", redis_port)
-    consul_conn = NoDelayHTTPConnection("127.0.0.1", consul_port, timeout=5.0)
-    envoy_conn = NoDelayHTTPConnection("127.0.0.1", envoy_port, timeout=5.0)
-
-    lua_sha = setup_dependencies(redis_cli, consul_conn, envoy_port)
+                  redis_port: int = 6379, consul_port: int = 8500, envoy_port: int = 10000,
+                  workers: int = 8):
+    setup_redis = RedisRespClient("127.0.0.1", redis_port)
+    setup_consul = NoDelayHTTPConnection("127.0.0.1", consul_port, timeout=10.0)
+    lua_sha = setup_dependencies(setup_redis, setup_consul, envoy_port)
+    setup_redis.close()
+    setup_consul.close()
 
     payload = {"patient_id": "pat_9901", "billing_cents": 12500, "method": "stripe"}
     body_bytes = json.dumps(payload).encode("utf-8")
@@ -232,18 +235,31 @@ def run_benchmark(per_run: int, k_runs: int, output_path: str,
     sign_msg = b"comp_client." + ts_str.encode("ascii") + b"." + body_bytes
     expected_sig = hmac.new(b"comp_shared_secret", sign_msg, hashlib.sha256).hexdigest()
 
-    stage_runs: Dict[str, List[List[float]]] = {
-        "total_composite": [],
-        "rate_limiter_redis": [],
-        "hmac_auth_redis": [],
-        "contract_consul_kv": [],
-        "discovery_consul": [],
-        "invoke_envoy_proxy": [],
-        "saga_redis": [],
-    }
+    stage_keys = (
+        "rate_limiter_redis",
+        "hmac_auth_redis",
+        "contract_consul_kv",
+        "discovery_consul",
+        "invoke_envoy_proxy",
+        "saga_redis",
+    )
+    stage_runs: Dict[str, List[List[float]]] = {"total_composite": []}
+    for sk in stage_keys:
+        stage_runs[sk] = []
     throughputs: List[float] = []
 
-    def one_iteration() -> Tuple[float, Dict[str, float]]:
+    worker_conns = [
+        (
+            RedisRespClient("127.0.0.1", redis_port),
+            NoDelayHTTPConnection("127.0.0.1", consul_port, timeout=10.0),
+            NoDelayHTTPConnection("127.0.0.1", envoy_port, timeout=10.0),
+        )
+        for _ in range(workers)
+    ]
+
+    def one_iteration(wid: int, redis_cli: RedisRespClient,
+                      consul_conn: NoDelayHTTPConnection,
+                      envoy_conn: NoDelayHTTPConnection) -> Tuple[float, Dict[str, float]]:
         t0 = time.perf_counter_ns()
 
         # 1. Redis atomic token bucket
@@ -289,12 +305,14 @@ def run_benchmark(per_run: int, k_runs: int, output_path: str,
         assert b"success" in ev_resp
         t_ev1 = time.perf_counter_ns()
 
-        # 6. Redis 2-step Saga state writes
+        # 6. Redis 2-step Saga state writes (per-worker saga keys mirror unique SOFIA saga IDs)
+        saga_key = f"saga:comp_{wid}"
+        saga_steps_key = f"saga:comp_{wid}:steps"
         t_sg0 = time.perf_counter_ns()
-        redis_cli.cmd("SET", "saga:comp_1", "running")
-        redis_cli.cmd("HSET", "saga:comp_1:steps", "step1", "ok")
-        redis_cli.cmd("HSET", "saga:comp_1:steps", "step2", "ok")
-        redis_cli.cmd("SET", "saga:comp_1", "completed")
+        redis_cli.cmd("SET", saga_key, "running")
+        redis_cli.cmd("HSET", saga_steps_key, "step1", "ok")
+        redis_cli.cmd("HSET", saga_steps_key, "step2", "ok")
+        redis_cli.cmd("SET", saga_key, "completed")
         t_sg1 = time.perf_counter_ns()
 
         total_us = (t_sg1 - t0) / 1000.0
@@ -307,31 +325,66 @@ def run_benchmark(per_run: int, k_runs: int, output_path: str,
             "saga_redis": (t_sg1 - t_sg0) / 1000.0,
         }
 
-    # Warmup
-    for _ in range(min(50, max(10, per_run // 10))):
-        one_iteration()
+    def worker_batch(wid: int, count: int, barrier: threading.Barrier):
+        redis_cli, consul_conn, envoy_conn = worker_conns[wid]
+        local_totals: List[float] = []
+        local_stages: Dict[str, List[float]] = {k: [] for k in stage_keys}
+        barrier.wait()
+        for _ in range(count):
+            tot, sd = one_iteration(wid, redis_cli, consul_conn, envoy_conn)
+            local_totals.append(tot)
+            for k in stage_keys:
+                local_stages[k].append(sd[k])
+        return local_totals, local_stages
 
-    for _run_idx in range(k_runs):
-        totals: List[float] = []
-        per_stage: Dict[str, List[float]] = {k: [] for k in stage_runs if k != "total_composite"}
-        wall_start = time.perf_counter_ns()
-        for _ in range(per_run):
-            tot, sd = one_iteration()
-            totals.append(tot)
-            for k, v in sd.items():
-                per_stage[k].append(v)
-        wall_end = time.perf_counter_ns()
-        elapsed_s = max(1e-6, (wall_end - wall_start) / 1e9)
-        throughputs.append(per_run / elapsed_s)
-        stage_runs["total_composite"].append(totals)
-        for k, vals in per_stage.items():
-            stage_runs[k].append(vals)
-        print(f"  Run {_run_idx + 1}/{k_runs}: mean={mean(totals):.2f} us | thr={per_run / elapsed_s:.1f} req/s", flush=True)
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            # Concurrent warmup
+            warmup_per_worker = max(5, 50 // workers)
+            warm_barrier = threading.Barrier(workers + 1)
+            warm_futs = [pool.submit(worker_batch, wid, warmup_per_worker, warm_barrier) for wid in range(workers)]
+            warm_barrier.wait()
+            for fut in warm_futs:
+                fut.result()
 
-    container_stats = collect_docker_stats()
-    redis_cli.close()
-    consul_conn.close()
-    envoy_conn.close()
+            base_count = per_run // workers
+            rem = per_run % workers
+            counts = [base_count + (1 if wid < rem else 0) for wid in range(workers)]
+
+            for _run_idx in range(k_runs):
+                barrier = threading.Barrier(workers + 1)
+                futs = [pool.submit(worker_batch, wid, counts[wid], barrier) for wid in range(workers)]
+                barrier.wait()
+                wall_start = time.perf_counter_ns()
+                results = [fut.result() for fut in futs]
+                wall_end = time.perf_counter_ns()
+
+                elapsed_s = max(1e-6, (wall_end - wall_start) / 1e9)
+                throughputs.append(per_run / elapsed_s)
+
+                totals: List[float] = []
+                per_stage: Dict[str, List[float]] = {k: [] for k in stage_keys}
+                for w_totals, w_stages in results:
+                    totals.extend(w_totals)
+                    for k in stage_keys:
+                        per_stage[k].extend(w_stages[k])
+
+                stage_runs["total_composite"].append(totals)
+                for k in stage_keys:
+                    stage_runs[k].append(per_stage[k])
+                print(
+                    f"  Run {_run_idx + 1}/{k_runs} (workers={workers}): mean={mean(totals):.2f} us | thr={per_run / elapsed_s:.1f} req/s",
+                    flush=True,
+                )
+
+        container_stats = collect_docker_stats()
+    finally:
+        for redis_cli, consul_conn, envoy_conn in worker_conns:
+            for c in (redis_cli, consul_conn, envoy_conn):
+                try:
+                    c.close()
+                except Exception:
+                    pass
 
     summary = {k: stats_summary(v) for k, v in stage_runs.items()}
     summary["mean_throughput_rps"] = round(mean(throughputs), 2)
@@ -340,6 +393,7 @@ def run_benchmark(per_run: int, k_runs: int, output_path: str,
         "meta": {
             "stack": "Envoy v1.29.1 + Consul v1.18.1 + Redis v7.2.4 + Python HTTP Backend",
             "per_run_iterations": per_run,
+            "concurrency": workers,
             "k_runs": k_runs,
             "timestamp_utc": int(time.time()),
         },
@@ -352,7 +406,7 @@ def run_benchmark(per_run: int, k_runs: int, output_path: str,
 
     tot = summary["total_composite"]
     print(
-        f"Competing Stack Composite (N={tot['total_samples']}, K={k_runs}): "
+        f"Competing Stack Composite (N={tot['total_samples']}, K={k_runs}, concurrency={workers}): "
         f"Mean={tot['mean_us']:.2f} us (95% CI [{tot['ci95_low_us']:.2f}, {tot['ci95_high_us']:.2f}]) | "
         f"P50={tot['p50_us']:.2f} | P99={tot['p99_us']:.2f} | P99.9={tot['p99_9_us']:.2f} | "
         f"Max={tot['max_us']:.2f} us | Thr={summary['mean_throughput_rps']:.1f} req/s"
@@ -364,6 +418,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--per-run", type=int, default=1000)
     parser.add_argument("--runs", type=int, default=10)
+    parser.add_argument("--workers", type=int, default=8)
     parser.add_argument(
         "--output",
         type=str,
@@ -374,7 +429,8 @@ def main():
     parser.add_argument("--envoy-port", type=int, default=10000)
     args = parser.parse_args()
     run_benchmark(args.per_run, args.runs, args.output,
-                  args.redis_port, args.consul_port, args.envoy_port)
+                  args.redis_port, args.consul_port, args.envoy_port,
+                  args.workers)
 
 
 if __name__ == "__main__":

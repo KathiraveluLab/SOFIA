@@ -2,130 +2,131 @@
   "meta": {
     "stack": "Envoy v1.29.1 + Consul v1.18.1 + Redis v7.2.4 + Python HTTP Backend",
     "per_run_iterations": 1000,
+    "concurrency": 8,
     "k_runs": 10,
-    "timestamp_utc": 1798432462
+    "timestamp_utc": 1798503042
   },
   "stages": {
     "total_composite": {
       "total_samples": 10000,
       "k_runs": 10,
-      "mean_us": 5152.5562,
-      "run_std_us": 414.8357,
-      "ci95_low_us": 4895.4384,
-      "ci95_high_us": 5409.674,
-      "min_us": 1867.155,
-      "p50_us": 4783.025,
-      "p95_us": 8847.773,
-      "p99_us": 11564.45,
-      "p99_9_us": 20035.795,
-      "max_us": 49217.117
+      "mean_us": 9146.8073,
+      "run_std_us": 364.5736,
+      "ci95_low_us": 8920.8422,
+      "ci95_high_us": 9372.7723,
+      "min_us": 2217.546,
+      "p50_us": 8911.143,
+      "p95_us": 13111.404,
+      "p99_us": 15997.388,
+      "p99_9_us": 21211.66,
+      "max_us": 33854.075
     },
     "rate_limiter_redis": {
       "total_samples": 10000,
       "k_runs": 10,
-      "mean_us": 367.4921,
-      "run_std_us": 43.2352,
-      "ci95_low_us": 340.6946,
-      "ci95_high_us": 394.2895,
-      "min_us": 60.429,
-      "p50_us": 331.344,
-      "p95_us": 719.864,
-      "p99_us": 995.244,
-      "p99_9_us": 2806.01,
-      "max_us": 5705.103
+      "mean_us": 849.6989,
+      "run_std_us": 52.9034,
+      "ci95_low_us": 816.9091,
+      "ci95_high_us": 882.4888,
+      "min_us": 47.407,
+      "p50_us": 683.808,
+      "p95_us": 2035.588,
+      "p99_us": 3045.204,
+      "p99_9_us": 4679.366,
+      "max_us": 7275.076
     },
     "hmac_auth_redis": {
       "total_samples": 10000,
       "k_runs": 10,
-      "mean_us": 329.556,
-      "run_std_us": 41.4609,
-      "ci95_low_us": 303.8583,
-      "ci95_high_us": 355.2537,
-      "min_us": 45.009,
-      "p50_us": 291.835,
-      "p95_us": 657.945,
-      "p99_us": 936.137,
-      "p99_9_us": 2279.186,
-      "max_us": 7376.142
+      "mean_us": 839.4966,
+      "run_std_us": 64.6138,
+      "ci95_low_us": 799.4486,
+      "ci95_high_us": 879.5447,
+      "min_us": 30.488,
+      "p50_us": 672.004,
+      "p95_us": 2078.852,
+      "p99_us": 3113.792,
+      "p99_9_us": 4641.21,
+      "max_us": 9467.042
     },
     "contract_consul_kv": {
       "total_samples": 10000,
       "k_runs": 10,
-      "mean_us": 797.8695,
-      "run_std_us": 50.6217,
-      "ci95_low_us": 766.4938,
-      "ci95_high_us": 829.2451,
-      "min_us": 284.368,
-      "p50_us": 712.883,
-      "p95_us": 1427.221,
-      "p99_us": 1926.149,
-      "p99_9_us": 3827.7,
-      "max_us": 8666.587
+      "mean_us": 1142.1051,
+      "run_std_us": 39.7299,
+      "ci95_low_us": 1117.4802,
+      "ci95_high_us": 1166.7299,
+      "min_us": 240.066,
+      "p50_us": 958.313,
+      "p95_us": 2449.308,
+      "p99_us": 3661.781,
+      "p99_9_us": 5461.766,
+      "max_us": 10306.455
     },
     "discovery_consul": {
       "total_samples": 10000,
       "k_runs": 10,
-      "mean_us": 883.9504,
-      "run_std_us": 63.5784,
-      "ci95_low_us": 844.544,
-      "ci95_high_us": 923.3567,
-      "min_us": 361.228,
-      "p50_us": 780.788,
-      "p95_us": 1571.003,
-      "p99_us": 2187.313,
-      "p99_9_us": 4015.73,
-      "max_us": 9776.354
+      "mean_us": 1173.8516,
+      "run_std_us": 56.1304,
+      "ci95_low_us": 1139.0616,
+      "ci95_high_us": 1208.6416,
+      "min_us": 238.383,
+      "p50_us": 1005.087,
+      "p95_us": 2428.055,
+      "p99_us": 3537.113,
+      "p99_9_us": 5616.597,
+      "max_us": 8006.779
     },
     "invoke_envoy_proxy": {
       "total_samples": 10000,
       "k_runs": 10,
-      "mean_us": 1437.3498,
-      "run_std_us": 89.7364,
-      "ci95_low_us": 1381.7306,
-      "ci95_high_us": 1492.9689,
-      "min_us": 610.223,
-      "p50_us": 1299.76,
-      "p95_us": 2496.928,
-      "p99_us": 3409.046,
-      "p99_9_us": 6184.32,
-      "max_us": 10188.491
+      "mean_us": 1912.2544,
+      "run_std_us": 90.1886,
+      "ci95_low_us": 1856.355,
+      "ci95_high_us": 1968.1539,
+      "min_us": 473.445,
+      "p50_us": 1697.144,
+      "p95_us": 3641.296,
+      "p99_us": 5120.116,
+      "p99_9_us": 9414.085,
+      "max_us": 15319.559
     },
     "saga_redis": {
       "total_samples": 10000,
       "k_runs": 10,
-      "mean_us": 1334.8277,
-      "run_std_us": 136.4765,
-      "ci95_low_us": 1250.2387,
-      "ci95_high_us": 1419.4167,
-      "min_us": 176.926,
-      "p50_us": 1231.534,
-      "p95_us": 2477.098,
-      "p99_us": 3457.37,
-      "p99_9_us": 7135.878,
-      "max_us": 36752.718
+      "mean_us": 3227.5317,
+      "run_std_us": 167.8564,
+      "ci95_low_us": 3123.4932,
+      "ci95_high_us": 3331.5702,
+      "min_us": 155.185,
+      "p50_us": 3048.88,
+      "p95_us": 5595.54,
+      "p99_us": 7212.618,
+      "p99_9_us": 10441.75,
+      "max_us": 22113.964
     },
-    "mean_throughput_rps": 194.66
+    "mean_throughput_rps": 863.96
   },
   "container_stats": {
     "sofia-comp-redis": {
-      "cpu_perc": "3.87%",
-      "mem_usage": "4.152MiB / 15.42GiB",
-      "mem_perc": "0.03%"
+      "cpu_perc": "0.15%",
+      "mem_usage": "6.375MiB / 15.42GiB",
+      "mem_perc": "0.04%"
     },
     "sofia-comp-consul": {
-      "cpu_perc": "2.22%",
-      "mem_usage": "34.14MiB / 15.42GiB",
-      "mem_perc": "0.22%"
+      "cpu_perc": "7.00%",
+      "mem_usage": "36.16MiB / 15.42GiB",
+      "mem_perc": "0.23%"
     },
     "sofia-comp-envoy": {
-      "cpu_perc": "0.48%",
-      "mem_usage": "14.43MiB / 15.42GiB",
-      "mem_perc": "0.09%"
+      "cpu_perc": "0.34%",
+      "mem_usage": "17.27MiB / 15.42GiB",
+      "mem_perc": "0.11%"
     },
     "sofia-comp-backend": {
-      "cpu_perc": "0.03%",
-      "mem_usage": "12.01MiB / 15.42GiB",
-      "mem_perc": "0.08%"
+      "cpu_perc": "0.02%",
+      "mem_usage": "13.94MiB / 15.42GiB",
+      "mem_perc": "0.09%"
     }
   }
 }

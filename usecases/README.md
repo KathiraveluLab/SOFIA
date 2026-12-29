@@ -87,10 +87,10 @@ bash usecases/run_cluster_scalability.sh 5
 Output: `benchmarks/results/cluster_scalability.json`.
 
 ### 4. Wired Competing Architecture (`competing_stack/`)
-Deploys a Docker Compose stack wiring **Envoy v1.29.1**, **Consul v1.18.1**, **Redis v7.2.4**, and a multi-threaded HTTP backend (`backend_service.py`) mirroring the 6-stage Healthcare & Finance composite workflow. Both client and server sockets enable `TCP_NODELAY` to avoid artificial delayed-ACK penalties. Custom host ports can be supplied via environment variables (`REDIS_HOST_PORT`, `CONSUL_HOST_PORT`, `ENVOY_HOST_PORT`, `ENVOY_ADMIN_PORT`):
+Deploys a Docker Compose stack wiring **Envoy v1.29.1**, **Consul v1.18.1**, **Redis v7.2.4**, and a multi-threaded HTTP backend (`backend_service.py`) mirroring the 6-stage Healthcare & Finance composite workflow across **8 concurrent worker clients** (matching `portal_interconnection`'s concurrency). Both client and server sockets enable `TCP_NODELAY` to avoid artificial delayed-ACK penalties. Custom host ports can be supplied via environment variables (`REDIS_HOST_PORT`, `CONSUL_HOST_PORT`, `ENVOY_HOST_PORT`, `ENVOY_ADMIN_PORT`):
 ```bash
 REDIS_HOST_PORT=16379 CONSUL_HOST_PORT=18500 ENVOY_HOST_PORT=18000 ENVOY_ADMIN_PORT=19901 \
-    bash usecases/competing_stack/run_competing_stack_bench.sh 1000 10
+    bash usecases/competing_stack/run_competing_stack_bench.sh 1000 10 8
 ```
 Output: `benchmarks/results/competing_stack_results.json` (includes `docker stats --no-stream` container RSS memory).
 

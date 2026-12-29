@@ -5,6 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 PER_RUN="${1:-1000}"
 K_RUNS="${2:-10}"
+WORKERS="${3:-8}"
 REDIS_HOST_PORT="${REDIS_HOST_PORT:-6379}"
 CONSUL_HOST_PORT="${CONSUL_HOST_PORT:-8500}"
 ENVOY_HOST_PORT="${ENVOY_HOST_PORT:-10000}"
@@ -37,6 +38,7 @@ cd "$ROOT_DIR"
 python3 "$SCRIPT_DIR/bench_competing_stack.py" \
     --per-run "$PER_RUN" \
     --runs "$K_RUNS" \
+    --workers "$WORKERS" \
     --redis-port "$REDIS_HOST_PORT" \
     --consul-port "$CONSUL_HOST_PORT" \
     --envoy-port "$ENVOY_HOST_PORT" \

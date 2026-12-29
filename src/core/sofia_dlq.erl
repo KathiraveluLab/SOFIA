@@ -2,7 +2,7 @@
 -behaviour(gen_server).
 
 %% API
--export([start_link/0, enqueue/4, list/0, list/1, get/1, purge/0, prune/0, prune/2, replay/1]).
+-export([start_link/0, enqueue/4, list/0, list/1, query/1, get/1, purge/0, prune/0, prune/2, replay/1]).
 
 %% gen_server callbacks
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, code_change/3]).
@@ -47,6 +47,17 @@ list(Service) ->
     F = fun() ->
         Pattern = #sofia_dlq_entries{service = Service, _ = '_'},
         mnesia:match_object(Pattern)
+    end,
+    case mnesia:transaction(F) of
+        {atomic, Entries} -> {ok, [entry_to_map(E) || E <- Entries]};
+        _ -> {ok, []}
+    end.
+
+%% @doc Query DLQ entries matching optional filters: service, reason, from_ts, to_ts.
+query(Filters) when is_map(Filters) ->
+    F = fun() ->
+        All = mnesia:match_object(#sofia_dlq_entries{_ = '_'}),
+        [E || E <- All, matches_filters(E, Filters)]
     end,
     case mnesia:transaction(F) of
         {atomic, Entries} -> {ok, [entry_to_map(E) || E <- Entries]};
@@ -194,6 +205,25 @@ generate_id() ->
     %% Collision-resistant ID: node + monotonic time + random suffix
     Base = io_lib:format("~p-~p-~p", [node(), erlang:monotonic_time(), rand:uniform(1000000)]),
     list_to_binary(Base).
+
+matches_filters(#sofia_dlq_entries{service = Svc, reason = Reason, timestamp = Ts}, Filters) ->
+    SvcOk = case maps:find(service, Filters) of
+        {ok, F_Svc} -> Svc =:= F_Svc;
+        error -> true
+    end,
+    ReasonOk = case maps:find(reason, Filters) of
+        {ok, F_Reason} -> Reason =:= F_Reason;
+        error -> true
+    end,
+    FromOk = case maps:find(from_ts, Filters) of
+        {ok, FromTs} -> Ts >= FromTs;
+        error -> true
+    end,
+    ToOk = case maps:find(to_ts, Filters) of
+        {ok, ToTs} -> Ts =< ToTs;
+        error -> true
+    end,
+    SvcOk andalso ReasonOk andalso FromOk andalso ToOk.
 
 entry_to_map(#sofia_dlq_entries{
     entry_id  = Id,

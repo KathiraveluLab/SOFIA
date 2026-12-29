@@ -88,8 +88,13 @@ request_push(TargetNode) ->
 %% ===================================================================
 
 init([]) ->
-    %% Public read concurrency table for fast, non-blocking configuration reads
-    ets:new(?TABLE, [named_table, public, set, {read_concurrency, true}]),
+    %% Reuse supervisor-owned public ETS table if present so config survives restarts
+    case ets:whereis(?TABLE) of
+        undefined ->
+            ets:new(?TABLE, [named_table, public, set, {read_concurrency, true}]);
+        _ ->
+            ok
+    end,
     %% Monitor node changes to detect network partition healing and trigger self-healing syncs
     ok = net_kernel:monitor_nodes(true),
     {ok, #state{}}.

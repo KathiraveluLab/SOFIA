@@ -40,7 +40,7 @@ This directory contains executable implementations of the five domain-specific f
 
 ## Executing the Use Cases
 
-All use cases are registered under the integration test suite and can be executed via EUnit (35 tests total):
+All use cases are registered under the integration test suite and can be executed via EUnit (39 tests total):
 
 ```bash
 rebar3 eunit

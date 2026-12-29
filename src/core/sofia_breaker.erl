@@ -59,14 +59,14 @@ check_circuit(Service, ResetTimeout) ->
         [{Service, closed, _, _}] ->
             closed;
         [{Service, half_open, _, _}] ->
-            half_open;
-        [{Service, open, Failures, LastFailTime}] ->
+            %% A single trial probe is already in flight; fast-fail concurrent callers
+            open;
+        [{Service, open, _Failures, LastFailTime}] ->
             Now = erlang:system_time(millisecond),
             if
                 (Now - LastFailTime) >= ResetTimeout ->
-                    %% Transition to half-open to test the service
-                    ets:insert(?TABLE, {Service, half_open, Failures, LastFailTime}),
-                    half_open;
+                    %% Atomically claim the single half_open trial probe via the gen_server
+                    gen_server:call(?SERVER, {try_half_open, Service, ResetTimeout});
                 true ->
                     open
             end
@@ -111,9 +111,27 @@ register_success(Service) ->
 %% ===================================================================
 
 init([]) ->
-    %% ETS table is public so reads (check_circuit) are fast and concurrent
-    ets:new(?TABLE, [named_table, public, set, {read_concurrency, true}]),
+    %% Reuse supervisor-owned public ETS table if present so breaker states survive restarts
+    case ets:whereis(?TABLE) of
+        undefined ->
+            ets:new(?TABLE, [named_table, public, set, {read_concurrency, true}]);
+        _ ->
+            ok
+    end,
     {ok, #state{}}.
+
+handle_call({try_half_open, Service, ResetTimeout}, _From, State) ->
+    Now = erlang:system_time(millisecond),
+    Reply = case ets:lookup(?TABLE, Service) of
+        [{Service, open, Failures, LastFailTime}] when (Now - LastFailTime) >= ResetTimeout ->
+            ets:insert(?TABLE, {Service, half_open, Failures, LastFailTime}),
+            half_open;
+        [{Service, closed, _, _}] ->
+            closed;
+        _ ->
+            open
+    end,
+    {reply, Reply, State};
 
 handle_call({reset, Service}, _From, State) ->
     ets:insert(?TABLE, {Service, closed, 0, 0}),

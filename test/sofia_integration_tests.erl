@@ -21,6 +21,7 @@ sofia_integration_test_() ->
       fun test_qos_routing/0,
       fun test_rate_limiter/0,
       fun test_dlq/0,
+      fun test_http_circuit_open_503_dlq/0,
       fun test_standardized_usecases/0
      ]}.
 
@@ -671,6 +672,44 @@ test_dlq() ->
     %% Cleanup
     MockPid ! stop,
     ok = sofia_registry:deregister_service(dlq_calc_service, MockPid),
+    ok = application:stop(inets).
+
+test_http_circuit_open_503_dlq() ->
+    ok = application:ensure_started(inets),
+    ok = sofia_dlq:purge(),
+    Svc = http_open_brk_service,
+    BreakerId = http_open_brk_service_breaker,
+    ok = sofia_breaker:reset(BreakerId),
+    MockPid = spawn(fun L() ->
+        receive
+            {'$gen_call', From, {ping, _}} -> gen_server:reply(From, {ok, pong}), L();
+            stop -> ok
+        end
+    end),
+    Contract = #{methods => #{ping => #{input_schema => #{}}}},
+    ok = sofia_registry:register_service(Svc, MockPid, Contract),
+    %% Trip the breaker to open (default max_failures = 3)
+    FailFun = fun() -> {error, simulated_down} end,
+    {error, simulated_down} = sofia_breaker:call(BreakerId, FailFun),
+    {error, simulated_down} = sofia_breaker:call(BreakerId, FailFun),
+    {error, simulated_down} = sofia_breaker:call(BreakerId, FailFun),
+    ?assertEqual({ok, open}, sofia_breaker:get_state(BreakerId)),
+
+    Body = jsx:encode(#{<<"method">> => <<"ping">>, <<"payload">> => #{}}),
+    {ok, {{_, 503, _}, _, RespBody}} =
+        httpc:request(post, {"http://localhost:8080/api/v1/service/http_open_brk_service",
+                             [{"content-type", "application/json"}],
+                             "application/json", Body}, [], []),
+    Decoded = jsx:decode(list_to_binary(RespBody), [return_maps]),
+    ?assertEqual(<<"circuit_open">>, maps:get(<<"reason">>, Decoded)),
+    timer:sleep(30),
+    {ok, DlqHits} = sofia_dlq:query(#{service => Svc, reason => circuit_open}),
+    ?assertEqual(1, length(DlqHits)),
+
+    ok = sofia_breaker:reset(BreakerId),
+    ok = sofia_dlq:purge(),
+    MockPid ! stop,
+    ok = sofia_registry:deregister_service(Svc, MockPid),
     ok = application:stop(inets).
 
 test_standardized_usecases() ->

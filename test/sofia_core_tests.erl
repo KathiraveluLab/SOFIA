@@ -14,7 +14,10 @@ sofia_core_test_() ->
       fun test_tracer_ewma/0,
       fun test_supervisor_flags/0,
       fun test_dlq_pruning/0,
-      fun test_rate_limiter_reset/0
+      fun test_dlq_query/0,
+      fun test_rate_limiter_reset/0,
+      fun test_supervisor_ets_preservation/0,
+      fun test_breaker_single_half_open_probe/0
      ]}.
 
 
@@ -294,6 +297,70 @@ test_tracer_ewma() ->
 
     ok = sofia_tracer:clear(),
     ?assertEqual(0, sofia_tracer:get_ewma_latency(ewma_svc, node())).
+
+test_dlq_query() ->
+    ok = sofia_dlq:purge(),
+    T0 = erlang:system_time(millisecond),
+    sofia_dlq:enqueue(q_svc_a, rate_limited, <<"p1">>, <<"c1">>),
+    timer:sleep(15),
+    T1 = erlang:system_time(millisecond),
+    sofia_dlq:enqueue(q_svc_a, circuit_open, <<"p2">>, <<"c1">>),
+    sofia_dlq:enqueue(q_svc_b, circuit_open, <<"p3">>, <<"c2">>),
+    timer:sleep(50),
+    T2 = erlang:system_time(millisecond),
+
+    {ok, BySvc} = sofia_dlq:query(#{service => q_svc_a}),
+    ?assertEqual(2, length(BySvc)),
+
+    {ok, ByReason} = sofia_dlq:query(#{reason => circuit_open}),
+    ?assertEqual(2, length(ByReason)),
+
+    {ok, ByBoth} = sofia_dlq:query(#{service => q_svc_a, reason => circuit_open}),
+    ?assertEqual(1, length(ByBoth)),
+
+    {ok, ByTime} = sofia_dlq:query(#{from_ts => T1, to_ts => T2}),
+    ?assertEqual(2, length(ByTime)),
+
+    {ok, Early} = sofia_dlq:query(#{from_ts => T0, to_ts => T1 - 1}),
+    ?assertEqual(1, length(Early)),
+
+    ok = sofia_dlq:purge().
+
+test_supervisor_ets_preservation() ->
+    ok = sofia_config:set(persist_after_crash_key, <<"preserved_val">>),
+    OldBreaker = whereis(sofia_breaker),
+    ?assert(is_pid(OldBreaker)),
+    exit(OldBreaker, kill),
+    %% Wait for one_for_all restart to finish
+    timer:sleep(100),
+    NewBreaker = whereis(sofia_breaker),
+    ?assert(is_pid(NewBreaker)),
+    ?assertNotEqual(OldBreaker, NewBreaker),
+    %% Supervisor-owned ETS table must preserve the config entry across worker restart
+    ?assertEqual(<<"preserved_val">>, sofia_config:get(persist_after_crash_key)).
+
+test_breaker_single_half_open_probe() ->
+    Svc = single_probe_svc,
+    ok = sofia_breaker:reset(Svc),
+    Opts = #{max_failures => 1, reset_timeout => 50},
+    ?assertEqual({error, boom}, sofia_breaker:call(Svc, fun() -> {error, boom} end, Opts)),
+    ?assertEqual({ok, open}, sofia_breaker:get_state(Svc)),
+    timer:sleep(65),
+
+    Parent = self(),
+    ProbeFun = fun() ->
+        timer:sleep(80),
+        {ok, probe_ok}
+    end,
+    P1 = spawn(fun() -> Parent ! {r, sofia_breaker:call(Svc, ProbeFun, Opts)} end),
+    P2 = spawn(fun() -> Parent ! {r, sofia_breaker:call(Svc, ProbeFun, Opts)} end),
+    _ = {P1, P2},
+    R1 = receive {r, X1} -> X1 after 2000 -> timeout end,
+    R2 = receive {r, X2} -> X2 after 2000 -> timeout end,
+    Sorted = lists:sort([R1, R2]),
+    ?assertEqual([{error, circuit_open}, {ok, probe_ok}], Sorted),
+    ?assertEqual({ok, closed}, sofia_breaker:get_state(Svc)),
+    ok = sofia_breaker:reset(Svc).
 
 
 

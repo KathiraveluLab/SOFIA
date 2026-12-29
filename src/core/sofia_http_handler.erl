@@ -37,9 +37,15 @@ handle_request(<<"POST">>, true, Req) ->
                     Signature = cowboy_req:header(<<"x-sofia-signature">>, Req),
                     Timestamp = cowboy_req:header(<<"x-sofia-timestamp">>, Req),
                     case {ClientId, Signature, Timestamp} of
-                        {undefined, _, _} -> send_response(401, #{status => <<"error">>, reason => <<"missing_auth_headers">>}, Req);
-                        {_, undefined, _} -> send_response(401, #{status => <<"error">>, reason => <<"missing_auth_headers">>}, Req);
-                        {_, _, undefined} -> send_response(401, #{status => <<"error">>, reason => <<"missing_auth_headers">>}, Req);
+                        {undefined, _, _} ->
+                            sofia_dlq:enqueue(ServiceAtom, {auth_failure, missing_auth_headers}, <<>>, <<"anonymous">>),
+                            send_response(401, #{status => <<"error">>, reason => <<"missing_auth_headers">>}, Req);
+                        {_, undefined, _} ->
+                            sofia_dlq:enqueue(ServiceAtom, {auth_failure, missing_auth_headers}, <<>>, ClientId),
+                            send_response(401, #{status => <<"error">>, reason => <<"missing_auth_headers">>}, Req);
+                        {_, _, undefined} ->
+                            sofia_dlq:enqueue(ServiceAtom, {auth_failure, missing_auth_headers}, <<>>, ClientId),
+                            send_response(401, #{status => <<"error">>, reason => <<"missing_auth_headers">>}, Req);
                         {CI, Sig, TS} ->
                             case read_body_loop(Req, <<>>) of
                                 {ok, Body, Req2} ->
@@ -130,6 +136,13 @@ process_body(ServiceAtom, Body, Req2) ->
         case Result of
             {ok, Reply} ->
                 send_response(200, #{status => <<"success">>, result => Reply}, Req2);
+            {error, circuit_open} ->
+                sofia_dlq:enqueue(ServiceAtom, circuit_open, Body, <<"system">>),
+                send_response(503, #{
+                    status => <<"error">>,
+                    reason => <<"circuit_open">>,
+                    details => <<"Circuit breaker is open for target service.">>
+                }, Req2);
             {error, overloaded} ->
                 sofia_dlq:enqueue(ServiceAtom, overloaded, Body, <<"system">>),
                 send_response(503, #{

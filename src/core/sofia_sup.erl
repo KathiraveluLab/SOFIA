@@ -26,6 +26,14 @@ start_link() ->
 %%                  type => worker(),       % optional
 %%                  modules => modules()}   % optional
 init([]) ->
+    %% Create public ETS tables owned by the supervisor so they survive
+    %% one_for_all worker restarts without losing cached state.
+    ensure_ets_table(sofia_breakers_table, [named_table, public, set, {read_concurrency, true}]),
+    ensure_ets_table(sofia_config_table, [named_table, public, set, {read_concurrency, true}]),
+    ensure_ets_table(sofia_qos_ewma, [named_table, public, set,
+                                      {read_concurrency, true},
+                                      {write_concurrency, true}]),
+
     SupFlags = #{
         strategy => one_for_all,
         intensity => 3,
@@ -97,3 +105,8 @@ init([]) ->
     {ok, {SupFlags, ChildSpecs}}.
 
 %% internal functions
+ensure_ets_table(Name, Opts) ->
+    case ets:whereis(Name) of
+        undefined -> ets:new(Name, Opts), ok;
+        _ -> ok
+    end.

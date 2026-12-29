@@ -61,13 +61,8 @@ io:format("Call Graph: ~p~n", [Spans]).
 
 Under continuous high-throughput production operations, storing telemetry spans introduces a deterministic memory overhead. 
 
-### Empirical Memory Footprint
-On the 64-bit Erlang BEAM runtime (8 bytes/word), each span record (`#span{}`) introduces:
-* **Binary Serialization Footprint (`term_to_binary/1`)**: **123–125 bytes**
-* **Flat Heap RAM Allocation**: **272 bytes (34 words)**
-* **Scaling**:
-  * **100,000 Spans**: 12.3 MB binary footprint / 27.2 MB in-memory RAM.
-  * **1,000,000 Spans**: 123 MB binary footprint / 272 MB in-memory RAM.
+### Memory Footprint Under Adaptive Sampling
+Unpruned Mnesia span storage grows linearly with the number of recorded spans. In the repository's measured scalability run (`benchmarks/results/scalability_results.json`), adaptive head-based sampling caps the span table at **8.93 MB** across `0` to `20,000` stored spans.
 
 ### Dynamic Sampling Strategy ($\sigma$)
 To prevent unbounded Mnesia memory allocation under extreme workloads, `sofia_tracer` applies dynamic head-based sampling:
@@ -76,19 +71,19 @@ $$\sigma(t) = \min\left(1.0, \frac{R_{\text{target}}}{\max(1.0, R_{\text{current
 
 When throughput $R_{\text{current}}$ exceeds target $R_{\text{target}}$ or Mnesia memory $M_{\text{mnesia}}$ approaches limit $M_{\text{max}}$, non-sampled spans are dropped at edge entry points.
 
-### Reproducing Span Memory Measurements (`escript`)
+### Measuring Span Record Memory Live (`escript`)
 
-You can measure span memory allocation live using Erlang's standalone `escript`:
+You can measure a sample span record's serialized size and flat heap allocation dynamically on your BEAM runtime using `escript` and `erts_debug:flat_size/1`:
 
 ```erlang
 #!/usr/bin/env escript
 main(_) ->
-    Span = {span, <<"1234567890abcdef">>, <<"1234567890abcdef">>, <<"1234567890abcdef">>, 
+    Span = {span, <<"1234567890abcdef">>, <<"1234567890abcdef">>, <<"1234567890abcdef">>,
             test_service, 'sofia@127.0.0.1', 1717366400000000, 1717366400000100, 100},
     Bin = term_to_binary(Span),
     ByteSize = byte_size(Bin),
     WordSize = erlang:system_info(wordsize),
-    Words = 34,
+    Words = erts_debug:flat_size(Span),
     HeapBytes = Words * WordSize,
     io:format("Word Size:                 ~p bytes (~p-bit BEAM VM)~n", [WordSize, WordSize * 8]),
     io:format("Serialized Span Footprint: ~p bytes~n", [ByteSize]),
@@ -99,30 +94,18 @@ main(_) ->
 
 ## 6. Telemetry-Driven Routing Feedback Loop
 
-A key architectural benefit of SOFIA's built-in tracing store (`sofia_tracer`) is establishing an automated **feedback loop between observability and routing**. 
+A key architectural benefit of SOFIA's built-in tracing store (`sofia_tracer`) is establishing an automated **$O(1)$ feedback loop between observability and routing**.
 
-Rather than treating tracing purely as a post-hoc debugging aid, `sofia_router:get_average_latency/2` queries Mnesia tracing spans in real time:
+When each span completes in `sofia_tracer`, it updates a lock-free public ETS table (`sofia_qos_ewma`) keyed by `{ServiceType, Node}` with an Exponentially Weighted Moving Average (EWMA) duration estimate:
 
-```erlang
-get_average_latency(ServiceType, Node) ->
-    F = fun() ->
-        Pattern = #span{name = ServiceType, node = Node, _ = '_'},
-        mnesia:match_object(Pattern)
-    end,
-    case mnesia:transaction(F) of
-        {atomic, Spans} ->
-            Durations = [D || #span{duration = D} <- Spans, D =/= undefined],
-            case Durations of
-                [] -> 0;
-                _ -> lists:sum(Durations) div length(Durations)
-            end;
-        _ -> 0
-    end.
+```text
+EWMA_t(S, n) = alpha * d_t + (1 - alpha) * EWMA_{t-1}(S, n)   (default alpha = 0.2)
 ```
 
+Because this ETS update runs from in-memory span metadata even when adaptive sampling sets $\sigma(t) = 0$ and suppresses Mnesia persistence, QoS routing stays decoupled from span-table growth.
+
 ### How Telemetry Influences Routing Decisions:
-1. Every completed service span logs its `duration` in microseconds to Mnesia.
-2. When `sofia_router` receives a request, it calculates the historical average latency for candidate service nodes.
-3. Node endpoints with higher historical latencies are ranked lower in the candidate pool.
-4. Requests are automatically directed to faster, less degraded nodes with zero sidecar proxy overhead.
+1. Every completed service span updates the `{ServiceType, Node}` entry in `sofia_qos_ewma`.
+2. When `sofia_router` selects a healthy endpoint, it performs an `O(1)` `ets:lookup/2` into `sofia_qos_ewma` (avoiding full Mnesia table scans).
+3. Candidate endpoints are ranked lexicographically by `{BreakerState, MailboxLen, EWMA}`, directing traffic away from slow or degraded nodes with zero sidecar proxy overhead.
 

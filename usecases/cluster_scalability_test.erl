@@ -1,10 +1,16 @@
 -module(cluster_scalability_test).
--export([run/0, run/1]).
+-export([run/0, run/1,
+         bench_discover_local/2,
+         bench_qos_route_local/2,
+         bench_config_sync_local/1,
+         bench_node_throughput/4]).
 
 %% Multi-node distributed BEAM cluster scalability benchmark.
-%% Measures cross-node registry discovery, remote-safe QoS routing,
-%% LWW config broadcast, aggregate throughput, and per-node BEAM memory
-%% across cluster sizes M = 1..5 (passed by run_cluster_scalability.sh).
+%% Measures node-local registry discovery, remote-safe QoS routing,
+%% synchronous LWW config broadcast (rpc:multicall), aggregate throughput,
+%% and per-node BEAM memory across cluster sizes M = 1..5.
+%% All timing executes inside the cluster nodes themselves (no test-driver
+%% rpc:call overhead in measured latencies).
 
 run() ->
     run(2).
@@ -49,42 +55,26 @@ run(NodeCount) when is_integer(NodeCount), NodeCount >= 1 ->
     Iterations = 1000,
     ConfigIters = 300,
 
-    %% 1. Cross-node service discovery
-    DiscLats = [begin
-        T1 = erlang:monotonic_time(nanosecond),
-        {ok, _} = rpc:call(Origin, sofia_registry, discover, [cluster_svc]),
-        T2 = erlang:monotonic_time(nanosecond),
-        (T2 - T1) / 1000.0
-    end || _ <- lists:seq(1, Iterations)],
+    %% 1. On-node service discovery (times local pg lookup inside Origin)
+    DiscLats = rpc:call(Origin, ?MODULE, bench_discover_local, [cluster_svc, Iterations]),
+    true = is_list(DiscLats),
 
-    %% 2. Cross-node QoS routing (exercises remote-safe get_mailbox_len/1 and EWMA)
-    RouteFun = fun(_, Pids) -> {ok, hd(Pids)} end,
-    RouteLats = [begin
-        T1 = erlang:monotonic_time(nanosecond),
-        {ok, _} = rpc:call(Origin, sofia_router, route, [cluster_svc, #{}, RouteFun]),
-        T2 = erlang:monotonic_time(nanosecond),
-        (T2 - T1) / 1000.0
-    end || _ <- lists:seq(1, Iterations)],
+    %% 2. On-node QoS routing (local at M=1; cross-node mailbox+breaker RPC at M>=2)
+    RouteLats = rpc:call(Origin, ?MODULE, bench_qos_route_local, [cluster_svc, Iterations]),
+    true = is_list(RouteLats),
 
-    %% 3. Cross-node LWW config broadcast
-    CfgLats = [begin
-        T1 = erlang:monotonic_time(nanosecond),
-        ok = rpc:call(Origin, sofia_config, set, [cluster_cfg_key, I]),
-        T2 = erlang:monotonic_time(nanosecond),
-        (T2 - T1) / 1000.0
-    end || I <- lists:seq(1, ConfigIters)],
+    %% 3. On-node synchronous LWW config broadcast (rpc:multicall to peers with 5s timeout)
+    CfgLats = rpc:call(Origin, ?MODULE, bench_config_sync_local, [ConfigIters]),
+    true = is_list(CfgLats),
 
-    %% 4. Cross-node invocation throughput (concurrent callers across all nodes)
-    OpsPerNode = 200,
+    %% 4. Cross-node invocation throughput (concurrent node-local workers behind a barrier)
+    OpsPerNode = 500,
     Parent = self(),
+    Workers = [spawn_link(N, ?MODULE, bench_node_throughput, [cluster_svc, OpsPerNode, Parent, self()])
+               || N <- Nodes],
+    [receive {ready, W} -> ok end || W <- Workers],
     WallStart = erlang:monotonic_time(nanosecond),
-    Workers = [spawn_link(fun() ->
-        lists:foreach(fun(_) ->
-            {ok, P} = rpc:call(N, sofia_registry, discover, [cluster_svc]),
-            pong = rpc:call(N, gen_server, call, [P, ping])
-        end, lists:seq(1, OpsPerNode)),
-        Parent ! {node_done, self()}
-    end) || N <- Nodes],
+    [W ! go || W <- Workers],
     [receive {node_done, W} -> ok end || W <- Workers],
     WallEnd = erlang:monotonic_time(nanosecond),
     ElapsedSec = erlang:max(1.0e-6, (WallEnd - WallStart) / 1.0e9),
@@ -119,6 +109,47 @@ run(NodeCount) when is_integer(NodeCount), NodeCount >= 1 ->
     io:format("M=~b | Disc=~.2f us | QoSRoute=~.2f us | ConfigSync=~.2f us | Thr=~b req/s | AvgMem=~.2f MB~n",
               [NodeCount, mean(DiscLats), mean(RouteLats), mean(CfgLats), round(Throughput), AvgMemMb]),
     ok.
+
+bench_discover_local(Svc, Iterations) ->
+    _ = [sofia_registry:discover(Svc) || _ <- lists:seq(1, 50)],
+    [begin
+        T1 = erlang:monotonic_time(nanosecond),
+        {ok, _} = sofia_registry:discover(Svc),
+        T2 = erlang:monotonic_time(nanosecond),
+        (T2 - T1) / 1000.0
+    end || _ <- lists:seq(1, Iterations)].
+
+bench_qos_route_local(Svc, Iterations) ->
+    RouteFun = fun(_, Pids) -> {ok, hd(Pids)} end,
+    _ = [sofia_router:route(Svc, #{}, RouteFun) || _ <- lists:seq(1, 20)],
+    [begin
+        T1 = erlang:monotonic_time(nanosecond),
+        {ok, _} = sofia_router:route(Svc, #{}, RouteFun),
+        T2 = erlang:monotonic_time(nanosecond),
+        (T2 - T1) / 1000.0
+    end || _ <- lists:seq(1, Iterations)].
+
+bench_config_sync_local(Iterations) ->
+    _ = [sofia_config:set(cluster_cfg_warmup, I, 5000) || I <- lists:seq(1, 10)],
+    [begin
+        T1 = erlang:monotonic_time(nanosecond),
+        ok = sofia_config:set(cluster_cfg_key, I, 5000),
+        T2 = erlang:monotonic_time(nanosecond),
+        (T2 - T1) / 1000.0
+    end || I <- lists:seq(1, Iterations)].
+
+bench_node_throughput(Svc, OpsPerNode, Parent, _Ref) ->
+    _ = [begin
+        {ok, P} = sofia_registry:discover(Svc),
+        pong = gen_server:call(P, ping)
+    end || _ <- lists:seq(1, 20)],
+    Parent ! {ready, self()},
+    receive go -> ok end,
+    lists:foreach(fun(_) ->
+        {ok, P} = sofia_registry:discover(Svc),
+        pong = gen_server:call(P, ping)
+    end, lists:seq(1, OpsPerNode)),
+    Parent ! {node_done, self()}.
 
 wait_for_node(_Node, 0) -> {error, timeout};
 wait_for_node(Node, Retries) ->

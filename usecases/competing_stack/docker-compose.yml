@@ -5,7 +5,6 @@ services:
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     ports:
       - "${REDIS_HOST_PORT:-6379}:6379"
-    cpus: "1.0"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 2s
@@ -18,7 +17,6 @@ services:
     command: ["agent", "-dev", "-client", "0.0.0.0"]
     ports:
       - "${CONSUL_HOST_PORT:-8500}:8500"
-    cpus: "1.0"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8500/v1/status/leader"]
       interval: 2s
@@ -33,7 +31,6 @@ services:
     command: ["python3", "/app/backend_service.py"]
     expose:
       - "9000"
-    cpus: "1.0"
 
   envoy:
     image: envoyproxy/envoy:v1.29.1
@@ -42,8 +39,7 @@ services:
       - backend
     volumes:
       - ./envoy.yaml:/etc/envoy/envoy.yaml:ro
-    command: ["-c", "/etc/envoy/envoy.yaml", "--concurrency", "2"]
+    command: ["-c", "/etc/envoy/envoy.yaml", "--concurrency", "8"]
     ports:
       - "${ENVOY_HOST_PORT:-10000}:10000"
       - "${ENVOY_ADMIN_PORT:-9901}:9901"
-    cpus: "1.0"

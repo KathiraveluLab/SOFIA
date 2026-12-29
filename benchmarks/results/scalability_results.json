@@ -2,26 +2,35 @@
   "meta": {
     "otp_release": "27",
     "erts_version": "15.2.7.16",
-    "timestamp_utc": 1798431727
+    "timestamp_utc": 1798506107
   },
   "client_scaling": [
-    {"clients": 1, "total_ops": 200, "throughput_rps": 204219.38, "mean_us": 4.3756, "p50_us": 2.7270, "p99_us": 18.0000, "beam_memory_mb": 556.7029, "process_count": 127},
-    {"clients": 4, "total_ops": 800, "throughput_rps": 197324.28, "mean_us": 16.9704, "p50_us": 9.6680, "p99_us": 187.3840, "beam_memory_mb": 556.7366, "process_count": 127},
-    {"clients": 16, "total_ops": 3200, "throughput_rps": 197550.75, "mean_us": 71.1587, "p50_us": 44.3380, "p99_us": 514.8320, "beam_memory_mb": 557.1105, "process_count": 127},
-    {"clients": 64, "total_ops": 12800, "throughput_rps": 7903.11, "mean_us": 6480.1482, "p50_us": 4516.5680, "p99_us": 29630.5360, "beam_memory_mb": 552.0067, "process_count": 127},
-    {"clients": 256, "total_ops": 51200, "throughput_rps": 15341.16, "mean_us": 15453.3900, "p50_us": 14654.3730, "p99_us": 65807.3570, "beam_memory_mb": 552.8173, "process_count": 127},
-    {"clients": 1024, "total_ops": 204800, "throughput_rps": 39537.26, "mean_us": 24112.5898, "p50_us": 4671.9050, "p99_us": 108770.3270, "beam_memory_mb": 559.0666, "process_count": 127}
+    {"clients": 1, "total_ops": 200, "throughput_rps": 313820.50, "mean_us": 3.0787, "p50_us": 2.3980, "p99_us": 23.1970, "beam_memory_mb": 35.3815, "process_count": 122},
+    {"clients": 4, "total_ops": 800, "throughput_rps": 326863.75, "mean_us": 11.6090, "p50_us": 9.1660, "p99_us": 55.4770, "beam_memory_mb": 35.4366, "process_count": 122},
+    {"clients": 16, "total_ops": 3200, "throughput_rps": 228634.07, "mean_us": 58.0159, "p50_us": 25.7510, "p99_us": 655.0530, "beam_memory_mb": 36.0115, "process_count": 122},
+    {"clients": 64, "total_ops": 12800, "throughput_rps": 17023.27, "mean_us": 2883.3005, "p50_us": 1507.7420, "p99_us": 9620.9220, "beam_memory_mb": 37.9800, "process_count": 122},
+    {"clients": 256, "total_ops": 51200, "throughput_rps": 16689.88, "mean_us": 13532.8634, "p50_us": 12613.4890, "p99_us": 38151.6190, "beam_memory_mb": 44.7896, "process_count": 122},
+    {"clients": 1024, "total_ops": 204800, "throughput_rps": 29519.75, "mean_us": 32284.8296, "p50_us": 18152.6890, "p99_us": 125818.1190, "beam_memory_mb": 65.7593, "process_count": 122}
   ],
   "service_scaling": [
-    {"services": 10, "discover_mean_us": 0.2729, "discover_meta_mean_us": 61.9437, "beam_memory_mb": 576.2981},
-    {"services": 100, "discover_mean_us": 0.2987, "discover_meta_mean_us": 60.9242, "beam_memory_mb": 577.1740},
-    {"services": 1000, "discover_mean_us": 0.2044, "discover_meta_mean_us": 83.8496, "beam_memory_mb": 576.7107},
-    {"services": 5000, "discover_mean_us": 0.1877, "discover_meta_mean_us": 187.8346, "beam_memory_mb": 592.5336}
+    {"services": 10, "discover_mean_us": 0.2038, "discover_meta_mean_us": 41.8655, "beam_memory_mb": 56.4571},
+    {"services": 100, "discover_mean_us": 0.1854, "discover_meta_mean_us": 43.3623, "beam_memory_mb": 56.9754},
+    {"services": 1000, "discover_mean_us": 0.1922, "discover_meta_mean_us": 58.4477, "beam_memory_mb": 60.6401},
+    {"services": 5000, "discover_mean_us": 0.1948, "discover_meta_mean_us": 161.6148, "beam_memory_mb": 76.4042}
   ],
   "span_ewma_scaling": [
-    {"stored_spans": 0, "route_mean_us": 0.9004, "route_p99_us": 5.4130, "span_table_mb": 8.9276},
-    {"stored_spans": 1000, "route_mean_us": 1.0176, "route_p99_us": 1.3370, "span_table_mb": 8.9276},
-    {"stored_spans": 5000, "route_mean_us": 1.1517, "route_p99_us": 5.8510, "span_table_mb": 8.9276},
-    {"stored_spans": 20000, "route_mean_us": 0.9261, "route_p99_us": 1.1970, "span_table_mb": 8.9276}
-  ]
+    {"stored_spans": 0, "route_mean_us": 1.0058, "route_p99_us": 3.6120, "span_table_mb": 0.0023},
+    {"stored_spans": 1000, "route_mean_us": 0.8474, "route_p99_us": 1.1590, "span_table_mb": 0.1878},
+    {"stored_spans": 5000, "route_mean_us": 0.8058, "route_p99_us": 1.2980, "span_table_mb": 0.8904},
+    {"stored_spans": 20000, "route_mean_us": 0.8643, "route_p99_us": 1.3300, "span_table_mb": 3.5175}
+  ],
+  "adaptive_sampling": {
+    "emitted_spans": 20000,
+    "stored_spans": 3412,
+    "r_target": 1000.00,
+    "m_max_mb": 2.00,
+    "span_table_mb": 0.6083,
+    "sigma_final": 0.034793,
+    "ewma_us": 6
+  }
 }

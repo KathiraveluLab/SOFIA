@@ -4,76 +4,76 @@
     "otp_release": "25",
     "per_run": 5000,
     "k_runs": 10,
-    "timestamp_utc": 1798433632,
+    "timestamp_utc": 1798506306,
     "environment": "Same Ubuntu 24.04 / Erlang OTP container"
   },
   "cloudi": {
-    "boot_ms": 486.7,
-    "beam_memory_mb": 37.1489,
+    "boot_ms": 441.77,
+    "beam_memory_mb": 37.1743,
     "total_samples": 50000,
-    "mean_us": 7.4468,
-    "run_std_us": 0.2582,
-    "ci95_low_us": 7.2868,
-    "ci95_high_us": 7.6068,
-    "p50_us": 6.198,
-    "p99_us": 30.285,
-    "p99_9_us": 130.059,
-    "max_us": 903.443,
+    "mean_us": 7.6999,
+    "run_std_us": 1.2983,
+    "ci95_low_us": 6.8952,
+    "ci95_high_us": 8.5046,
+    "p50_us": 5.633,
+    "p99_us": 34.074,
+    "p99_9_us": 143.693,
+    "max_us": 9790.23,
     "client_throughput": [
       {
         "clients": 1,
-        "throughput_rps": 43962.79
+        "throughput_rps": 140979.89
       },
       {
         "clients": 4,
-        "throughput_rps": 71572.6
+        "throughput_rps": 133940.53
       },
       {
         "clients": 16,
-        "throughput_rps": 83208.07
+        "throughput_rps": 117831.13
       },
       {
         "clients": 64,
-        "throughput_rps": 88919.98
+        "throughput_rps": 121306.24
       },
       {
         "clients": 256,
-        "throughput_rps": 77352.58
+        "throughput_rps": 104014.35
       }
     ]
   },
   "sofia": {
-    "boot_ms": 178.68,
-    "beam_memory_mb": 29.6823,
+    "boot_ms": 149.05,
+    "beam_memory_mb": 29.7588,
     "total_samples": 50000,
-    "mean_us": 3.2358,
-    "run_std_us": 0.2144,
-    "ci95_low_us": 3.1029,
-    "ci95_high_us": 3.3687,
-    "p50_us": 2.66,
-    "p99_us": 11.376,
-    "p99_9_us": 81.931,
-    "max_us": 742.739,
+    "mean_us": 2.9065,
+    "run_std_us": 0.1502,
+    "ci95_low_us": 2.8134,
+    "ci95_high_us": 2.9996,
+    "p50_us": 2.361,
+    "p99_us": 9.489,
+    "p99_9_us": 79.954,
+    "max_us": 893.186,
     "client_throughput": [
       {
         "clients": 1,
-        "throughput_rps": 271638.0
+        "throughput_rps": 330649.56
       },
       {
         "clients": 4,
-        "throughput_rps": 298998.13
+        "throughput_rps": 367767.39
       },
       {
         "clients": 16,
-        "throughput_rps": 394815.87
+        "throughput_rps": 421208.37
       },
       {
         "clients": 64,
-        "throughput_rps": 379739.61
+        "throughput_rps": 568697.25
       },
       {
         "clients": 256,
-        "throughput_rps": 11762.62
+        "throughput_rps": 227840.66
       }
     ]
   }

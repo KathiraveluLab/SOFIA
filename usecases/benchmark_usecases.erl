@@ -45,17 +45,22 @@ run(PerRunIterations, Concurrency, KRuns)
     io:format("=== Profiling 5 Use Case Pipelines (per_run=~b, concurrency=~b, runs=~b) ===~n",
               [TotalPerRun, Concurrency, KRuns]),
 
-    %% 1. Municipal Water Quality
+    %% 1. Municipal Water Quality (exact 256-byte JSON payload)
     PidWater = water_quality:start_service(),
     ok = sofia_registry:register_service(water_service, PidWater),
     ok = sofia_config:set(water_ph_min, 650),
     ok = sofia_config:set(water_ph_max, 850),
-    PayloadWater = #{
+    WaterBase = #{
         <<"action">> => <<"add_potability_record">>,
         <<"sensor_id">> => <<"sensor_zone_A">>,
         <<"ph">> => 720,
-        <<"ppm">> => 150
+        <<"ppm">> => 150,
+        <<"telemetry_blob">> => <<>>
     },
+    WaterPad = 256 - byte_size(jsx:encode(WaterBase)),
+    true = (WaterPad >= 0),
+    PayloadWater = WaterBase#{<<"telemetry_blob">> => binary:copy(<<"w">>, WaterPad)},
+    256 = byte_size(jsx:encode(PayloadWater)),
     sofia_breaker:reset(water_breaker),
     WaterFun = fun() ->
         ok = sofia_rate_limiter:check_rate(<<"uc_client">>),
@@ -65,14 +70,14 @@ run(PerRunIterations, Concurrency, KRuns)
     ResWater = benchmark_uc(
         "Municipal Water Quality",
         "water_quality",
-        256, 500.0,
+        byte_size(jsx:encode(PayloadWater)), 500.0,
         ["rate_limiter", "config_get", "gateway_translate", "registry_discover", "breaker", "worker"],
         TotalPerRun, Concurrency, KRuns, WaterFun
     ),
     ok = sofia_registry:deregister_service(water_service, PidWater),
     PidWater ! stop,
 
-    %% 2. Industrial Carbon Traceability
+    %% 2. Industrial Carbon Traceability (exact 512-byte JSON payload)
     PidCarbonStd = carbon_traceability:start_auditor(standard),
     PidCarbonHigh = carbon_traceability:start_auditor(high_capacity),
     ok = sofia_registry:register_service(carbon_auditor, PidCarbonStd),
@@ -85,7 +90,11 @@ run(PerRunIterations, Concurrency, KRuns)
         end
     end,
     SchemaRules = #{temp_fahrenheit => temperature_f, carbon_tons => co2_tons},
-    TelemetryData = #{mill_id => <<"steel_mill_09">>, carbon_tons => 620, temp_fahrenheit => 2200},
+    CarbonBase = #{mill_id => <<"steel_mill_09">>, carbon_tons => 620, temp_fahrenheit => 2200, audit_metadata => <<>>},
+    CarbonPad = 512 - byte_size(jsx:encode(CarbonBase)),
+    true = (CarbonPad >= 0),
+    TelemetryData = CarbonBase#{audit_metadata => binary:copy(<<"c">>, CarbonPad)},
+    512 = byte_size(jsx:encode(TelemetryData)),
     sofia_breaker:reset(carbon_breaker),
     CarbonFun = fun() ->
         Norm = sofia_transformer:transform(TelemetryData, SchemaRules),
@@ -97,7 +106,7 @@ run(PerRunIterations, Concurrency, KRuns)
     ResCarbon = benchmark_uc(
         "Industrial Carbon Traceability",
         "carbon_traceability",
-        512, 750.0,
+        byte_size(jsx:encode(TelemetryData)), 750.0,
         ["transformer", "router_qos_ewma", "breaker", "worker"],
         TotalPerRun, Concurrency, KRuns, CarbonFun
     ),
@@ -106,10 +115,12 @@ run(PerRunIterations, Concurrency, KRuns)
     PidCarbonStd ! stop,
     PidCarbonHigh ! stop,
 
-    %% 3. Healthcare Outcome Verification (2-step Saga WAL)
+    %% 3. Healthcare Outcome Verification (2-step Saga WAL with exact 1,024-byte clinical record)
+    ClinicalRecord = binary:copy(<<"h">>, 1024),
+    1024 = byte_size(ClinicalRecord),
     SuccessSteps = [
-        {fun() -> {ok, bed_id_104} end, fun(_B) -> ok end},
-        {fun() -> {ok, insurance_ref_551} end, fun(_I) -> ok end}
+        {fun() -> {ok, {bed_id_104, ClinicalRecord}} end, fun(_B) -> ok end},
+        {fun() -> {ok, {insurance_ref_551, ClinicalRecord}} end, fun(_I) -> ok end}
     ],
     HealthcareFun = fun() ->
         {ok, _} = sofia_saga:execute(SuccessSteps)
@@ -117,27 +128,29 @@ run(PerRunIterations, Concurrency, KRuns)
     ResHealthcare = benchmark_uc(
         "Healthcare Outcome Verification",
         "healthcare_outcome",
-        1024, 1200.0,
+        byte_size(ClinicalRecord), 1200.0,
         ["saga_wal_2step"],
         TotalPerRun, Concurrency, KRuns, HealthcareFun
     ),
 
-    %% 4. Education Credentials Verification
+    %% 4. Education Credentials Verification (exact 384-byte credential payload)
     PidEdu1 = education_credentials:start_verifier(<<"mit.edu">>),
     PidEdu2 = education_credentials:start_verifier(<<"harvard.edu">>),
     ok = sofia_registry:register_service(credential_verifier, PidEdu1, #{}, #{<<"region">> => <<"us-east">>}),
     ok = sofia_registry:register_service(credential_verifier, PidEdu2, #{}, #{<<"region">> => <<"us-west">>}),
+    CredBlob = binary:copy(<<"e">>, 384),
+    384 = byte_size(CredBlob),
     sofia_breaker:reset(edu_breaker),
     EduFun = fun() ->
         {ok, TargetPid} = sofia_registry:discover_by_metadata(credential_verifier, #{<<"region">> => <<"us-east">>}),
         {ok, _} = sofia_breaker:call(edu_breaker, fun() ->
-            gen_server:call(TargetPid, {verify_credential, <<"stu_123">>, <<"hash_456">>})
+            gen_server:call(TargetPid, {verify_credential, <<"stu_123">>, CredBlob})
         end)
     end,
     ResEdu = benchmark_uc(
         "Education Credentials Verification",
         "education_credentials",
-        384, 400.0,
+        byte_size(CredBlob), 400.0,
         ["registry_metadata", "breaker", "worker"],
         TotalPerRun, Concurrency, KRuns, EduFun
     ),
@@ -146,10 +159,10 @@ run(PerRunIterations, Concurrency, KRuns)
     PidEdu1 ! stop,
     PidEdu2 ! stop,
 
-    %% 5. Healthcare & Finance Interconnection (Full 7-stage composite pipeline)
+    %% 5. Healthcare & Finance Interconnection (Full 8-stage pipeline with exact 2,048-byte JSON payload)
     ProcessorPid = spawn(fun L() ->
         receive
-            {'$gen_call', From, {payment_gateway_charge, _, _, _}} ->
+            {'$gen_call', From, {payment_gateway_charge, _Payload}} ->
                 gen_server:reply(From, {ok, stripe_tx_88921}),
                 L();
             stop -> ok;
@@ -168,18 +181,23 @@ run(PerRunIterations, Concurrency, KRuns)
         }
     },
     ok = sofia_registry:register_service(payment_processor, ProcessorPid, PortalContract),
-    BillingPayload = #{
+    BillingBase = #{
         patient_id => <<"pat_9901">>,
         billing_cents => 12500,
-        method => <<"stripe">>
+        method => <<"stripe">>,
+        clinical_context => <<>>
     },
-    AuthBody = <<"{\"patient_id\":\"pat_9901\",\"billing_cents\":12500,\"method\":\"stripe\"}">>,
+    BillingPad = 2048 - byte_size(jsx:encode(BillingBase)),
+    true = (BillingPad >= 0),
+    BillingPayload = BillingBase#{clinical_context => binary:copy(<<"p">>, BillingPad)},
+    AuthBody = jsx:encode(BillingPayload),
+    2048 = byte_size(AuthBody),
     TsBin = integer_to_binary(erlang:system_time(second)),
     {ok, SigHex} = sofia_auth:sign_payload(<<"uc_client">>, TsBin, AuthBody),
     StripeRules = #{billing_cents => amount, patient_id => customer_ref},
     ProcRouter = fun(_P, Pids) -> {ok, hd(Pids)} end,
     PortalSagaSteps = [
-        {fun() -> {ok, stripe_tx_88921} end, fun(_) -> {ok, voided} end},
+        {fun() -> {ok, {stripe_tx_88921, BillingPayload}} end, fun(_) -> {ok, voided} end},
         {fun() -> {ok, appt_booked} end, fun(_) -> ok end}
     ],
     sofia_breaker:reset(stripe_breaker),
@@ -190,7 +208,7 @@ run(PerRunIterations, Concurrency, KRuns)
         _NormParams = sofia_transformer:transform(BillingPayload, StripeRules),
         {ok, TargetProc} = sofia_router:route(payment_processor, BillingPayload, ProcRouter),
         {ok, _} = sofia_breaker:call(stripe_breaker, fun() ->
-            gen_server:call(TargetProc, {payment_gateway_charge, <<"pat_9901">>, 12500, <<"stripe">>})
+            gen_server:call(TargetProc, {payment_gateway_charge, BillingPayload})
         end),
         {ok, _} = sofia_saga:execute(PortalSagaSteps),
         TraceId = sofia_tracer:generate_id(),
@@ -200,7 +218,7 @@ run(PerRunIterations, Concurrency, KRuns)
     ResPortal = benchmark_uc(
         "Healthcare & Finance Interconnection",
         "portal_interconnection",
-        2048, 1500.0,
+        byte_size(AuthBody), 1500.0,
         ["rate_limiter", "hmac_auth", "contract_validation", "transformer",
          "router_qos_ewma", "breaker", "saga_wal_2step", "tracer_span"],
         TotalPerRun, Concurrency, KRuns, PortalFun

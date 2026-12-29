@@ -229,8 +229,12 @@ def run_benchmark(per_run: int, k_runs: int, output_path: str,
     setup_redis.close()
     setup_consul.close()
 
-    payload = {"patient_id": "pat_9901", "billing_cents": 12500, "method": "stripe"}
+    base_payload = {"patient_id": "pat_9901", "billing_cents": 12500, "method": "stripe", "clinical_context": ""}
+    pad_len = 2048 - len(json.dumps(base_payload).encode("utf-8"))
+    assert pad_len >= 0
+    payload = dict(base_payload, clinical_context="p" * pad_len)
     body_bytes = json.dumps(payload).encode("utf-8")
+    assert len(body_bytes) == 2048
     ts_str = str(int(time.time()))
     sign_msg = b"comp_client." + ts_str.encode("ascii") + b"." + body_bytes
     expected_sig = hmac.new(b"comp_shared_secret", sign_msg, hashlib.sha256).hexdigest()
@@ -281,7 +285,11 @@ def run_benchmark(per_run: int, k_runs: int, output_path: str,
         ct_body = consul_conn.getresponse().read()
         contract = json.loads(ct_body.decode("utf-8"))
         assert validate_contract(contract, "payment_gateway_charge", payload)
-        transformed = {"customer_ref": payload["patient_id"], "amount": payload["billing_cents"]}
+        transformed = {
+            "customer_ref": payload["patient_id"],
+            "amount": payload["billing_cents"],
+            "clinical_context": payload["clinical_context"],
+        }
         t_ct1 = time.perf_counter_ns()
 
         # 4. Consul health/service discovery
@@ -394,6 +402,8 @@ def run_benchmark(per_run: int, k_runs: int, output_path: str,
             "stack": "Envoy v1.29.1 + Consul v1.18.1 + Redis v7.2.4 + Python HTTP Backend",
             "per_run_iterations": per_run,
             "concurrency": workers,
+            "payload_bytes": len(body_bytes),
+            "cpu_limits": "uncapped",
             "k_runs": k_runs,
             "timestamp_utc": int(time.time()),
         },

@@ -201,6 +201,7 @@ test_tracer_sampling() ->
     %% Start span under normal conditions
     TraceId = sofia_tracer:generate_id(),
     ?assertMatch({ok, _}, sofia_tracer:start_span(TraceId, test_sampling_span, undefined)),
+    ?assert(mnesia:table_info(span, size) >= 1),
     
     %% Set memory max very low (10 bytes, below current Mnesia size) to force sigma to 0
     ok = sofia_tracer:set_max_memory(10.0),
@@ -217,7 +218,8 @@ test_tracer_sampling() ->
     {ok, Metrics2} = sofia_tracer:get_metrics(),
     ?assertEqual(500.0, maps:get(r_target, Metrics2)),
     
-    ok = sofia_tracer:clear().
+    ok = sofia_tracer:clear(),
+    ?assertEqual(0, mnesia:table_info(span, size)).
 
 test_supervisor_flags() ->
     {ok, {SupFlags, ChildSpecs}} = sofia_sup:init([]),

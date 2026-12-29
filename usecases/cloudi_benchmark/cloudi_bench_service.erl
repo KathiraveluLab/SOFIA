@@ -83,19 +83,23 @@ run_bench(PerRun, KRuns) ->
     CiMargin = 1.96 * RStd / math:sqrt(float(KRuns)),
     MemMb = erlang:memory(total) / 1048576.0,
 
-    %% Concurrent client throughput scaling
+    %% Concurrent client throughput scaling (initialize CloudI contexts before timing window)
     ClientLevels = [1, 4, 16, 64, 256],
     ThrEntries = lists:map(fun(NumClients) ->
         OpsPerClient = 100,
         Parent = self(),
-        Wall0 = erlang:monotonic_time(nanosecond),
         Workers = [spawn_link(fun() ->
             C = cloudi:new(),
+            Parent ! {ready, self()},
+            receive go -> ok end,
             lists:foreach(fun(_) ->
                 {{ok, _}, _} = cloudi:send_sync(C, "/bench/echo", Payload)
             end, lists:seq(1, OpsPerClient)),
             Parent ! {done, self()}
         end) || _ <- lists:seq(1, NumClients)],
+        [receive {ready, W} -> ok end || W <- Workers],
+        Wall0 = erlang:monotonic_time(nanosecond),
+        [W ! go || W <- Workers],
         [receive {done, W} -> ok end || W <- Workers],
         Wall1 = erlang:monotonic_time(nanosecond),
         ElapsedSec = erlang:max(1.0e-6, (Wall1 - Wall0) / 1.0e9),

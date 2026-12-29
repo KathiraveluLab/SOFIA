@@ -55,7 +55,7 @@ run() ->
 
     %% 7. TCP Loopback Roundtrip (Simulated SOTA Sidecar/Cache network overhead)
     {ok, TCPPort, ListenSocket, EchoServerPid} = start_echo_server(),
-    {ok, Socket} = gen_tcp:connect("localhost", TCPPort, [binary, {packet, 0}, {active, false}]),
+    {ok, Socket} = gen_tcp:connect("localhost", TCPPort, [binary, {packet, 0}, {active, false}, {nodelay, true}]),
     T7_start = erlang:system_time(nanosecond),
     loop(5000, fun() ->
         gen_tcp:send(Socket, <<"ping">>),
@@ -77,7 +77,7 @@ run() ->
     HTTPRoundtrip = (T8_end - T8_start) / 500.0 / 1000.0,
 
     %% 9. Real Redis GET Latency (over local TCP loopback)
-    RedisLatency = case gen_tcp:connect("localhost", 6379, [binary, {active, false}]) of
+    RedisLatency = case gen_tcp:connect("localhost", 6379, [binary, {active, false}, {nodelay, true}]) of
         {ok, RedisSocket} ->
             %% Warm up & Set key
             ok = gen_tcp:send(RedisSocket, <<"*3\r\n$3\r\nSET\r\n$8\r\ntest_key\r\n$2\r\n42\r\n">>),
@@ -133,7 +133,7 @@ run() ->
     T_auth_sofia_end = erlang:system_time(nanosecond),
     AuthSOFIALatency = (T_auth_sofia_end - T_auth_sofia_start) / 50000.0 / 1000.0,
 
-    AuthSOTALatency = case gen_tcp:connect("localhost", 6379, [binary, {active, false}]) of
+    AuthSOTALatency = case gen_tcp:connect("localhost", 6379, [binary, {active, false}, {nodelay, true}]) of
         {ok, AuthRedisSocket} ->
             ok = gen_tcp:send(AuthRedisSocket, <<"*3\r\n$3\r\nSET\r\n$17\r\nauth:bench_client\r\n$10\r\nsecret_key\r\n">>),
             {ok, _} = gen_tcp:recv(AuthRedisSocket, 0),
@@ -242,7 +242,7 @@ run() ->
             }),
             T_trace_sota_start = erlang:system_time(nanosecond),
             loop(500, fun() ->
-                {ok, {{_, _, _}, _, _}} = httpc:request(post, {"http://localhost:8500/v1/kv/traces/bench_span", [], "application/json", TracePayload}, [], [])
+                {ok, {{_, 200, _}, _, _}} = httpc:request(put, {"http://localhost:8500/v1/kv/traces/bench_span", [], "application/json", TracePayload}, [], [])
             end),
             T_trace_sota_end = erlang:system_time(nanosecond),
             (T_trace_sota_end - T_trace_sota_start) / 500.0 / 1000.0;
@@ -262,19 +262,10 @@ run() ->
     T_saga_sofia_end = erlang:system_time(nanosecond),
     SagaSOFIALatency = (T_saga_sofia_end - T_saga_sofia_start) / 20000.0 / 1000.0,
 
-    SagaSOTALatency = case gen_tcp:connect("localhost", 6379, [binary, {active, false}]) of
+    SagaSOTALatency = case gen_tcp:connect("localhost", 6379, [binary, {active, false}, {nodelay, true}]) of
         {ok, SagaRedisSocket} ->
             T_saga_sota_start = erlang:system_time(nanosecond),
-            loop(5000, fun() ->
-                ok = gen_tcp:send(SagaRedisSocket, <<"*3\r\n$3\r\nSET\r\n$8\r\nsaga:123\r\n$7\r\nrunning\r\n">>),
-                {ok, _} = gen_tcp:recv(SagaRedisSocket, 0),
-                ok = gen_tcp:send(SagaRedisSocket, <<"*4\r\n$4\r\nHSET\r\n$8\r\nsaga:123\r\n$5\r\nstep1\r\n$2\r\nok\r\n">>),
-                {ok, _} = gen_tcp:recv(SagaRedisSocket, 0),
-                ok = gen_tcp:send(SagaRedisSocket, <<"*4\r\n$4\r\nHSET\r\n$8\r\nsaga:123\r\n$5\r\nstep2\r\n$2\r\nok\r\n">>),
-                {ok, _} = gen_tcp:recv(SagaRedisSocket, 0),
-                ok = gen_tcp:send(SagaRedisSocket, <<"*3\r\n$3\r\nSET\r\n$8\r\nsaga:123\r\n$9\r\ncompleted\r\n">>),
-                {ok, _} = gen_tcp:recv(SagaRedisSocket, 0)
-            end),
+            loop(5000, fun() -> run_sota_saga(SagaRedisSocket, 2) end),
             T_saga_sota_end = erlang:system_time(nanosecond),
             gen_tcp:close(SagaRedisSocket),
             (T_saga_sota_end - T_saga_sota_start) / 5000.0 / 1000.0;
@@ -341,7 +332,7 @@ loop(N, Fun) ->
     loop(N-1, Fun).
 
 start_echo_server() ->
-    {ok, ListenSocket} = gen_tcp:listen(0, [binary, {packet, 0}, {active, false}, {reuseaddr, true}]),
+    {ok, ListenSocket} = gen_tcp:listen(0, [binary, {packet, 0}, {active, false}, {reuseaddr, true}, {nodelay, true}]),
     {ok, Port} = inet:port(ListenSocket),
     Pid = spawn(fun() -> accept_loop(ListenSocket) end),
     {ok, Port, ListenSocket, Pid}.
@@ -371,7 +362,7 @@ run_scalability() ->
     Sizes = [2, 4, 8, 16, 32],
     Trials = 50,
     io:format("~nSaga Scalability (Problem Size vs Execution Time):~n"),
-    RedisSocket = case gen_tcp:connect("localhost", 6379, [binary, {active, false}]) of
+    RedisSocket = case gen_tcp:connect("localhost", 6379, [binary, {active, false}, {nodelay, true}]) of
         {ok, Sock} -> Sock;
         _ -> undefined
     end,
@@ -424,17 +415,17 @@ run_scalability() ->
     ok.
 
 run_sota_saga(Socket, N) ->
-    ok = gen_tcp:send(Socket, <<"*3\r\n$3\r\nSET\r\n$8\r\nsaga:123\r\n$7\r\nrunning\r\n">>),
-    {ok, _} = gen_tcp:recv(Socket, 0),
+    ok = gen_tcp:send(Socket, <<"*3\r\n$3\r\nSET\r\n$15\r\nsaga:status:123\r\n$7\r\nrunning\r\n">>),
+    {ok, <<"+OK\r\n">>} = gen_tcp:recv(Socket, 0),
     lists:foreach(fun(I) ->
         StepName = list_to_binary("step" ++ integer_to_list(I)),
         LenName = integer_to_binary(byte_size(StepName)),
-        Cmd = <<"*4\r\n$4\r\nHSET\r\n$8\r\nsaga:123\r\n$", LenName/binary, "\r\n", StepName/binary, "\r\n$2\r\nok\r\n">>,
+        Cmd = <<"*4\r\n$4\r\nHSET\r\n$14\r\nsaga:steps:123\r\n$", LenName/binary, "\r\n", StepName/binary, "\r\n$2\r\nok\r\n">>,
         ok = gen_tcp:send(Socket, Cmd),
-        {ok, _} = gen_tcp:recv(Socket, 0)
+        {ok, <<":", _/binary>>} = gen_tcp:recv(Socket, 0)
     end, lists:seq(1, N)),
-    ok = gen_tcp:send(Socket, <<"*3\r\n$3\r\nSET\r\n$8\r\nsaga:123\r\n$9\r\ncompleted\r\n">>),
-    {ok, _} = gen_tcp:recv(Socket, 0),
+    ok = gen_tcp:send(Socket, <<"*3\r\n$3\r\nSET\r\n$15\r\nsaga:status:123\r\n$9\r\ncompleted\r\n">>),
+    {ok, <<"+OK\r\n">>} = gen_tcp:recv(Socket, 0),
     ok.
 
 mean(List) ->
@@ -529,10 +520,10 @@ run_micro_ci() ->
     catch sofia_dlq:purge(),
     catch sofia_tracer:clear(),
 
-    %% Live SOTA middleware baselines (only measured if Redis/Consul are reachable)
+    %% Live SOTA middleware baselines (K=10 independent runs, TCP_NODELAY enabled)
     {ok, TCPPort, ListenSocket, EchoServerPid} = start_echo_server(),
-    {ok, TCPSock} = gen_tcp:connect("127.0.0.1", TCPPort, [binary, {packet, 0}, {active, false}]),
-    TcpEchoUs = measure_avg_us(5000, fun() ->
+    {ok, TCPSock} = gen_tcp:connect("127.0.0.1", TCPPort, [binary, {packet, 0}, {active, false}, {nodelay, true}]),
+    TcpEchoCI = measure_sota_ci("tcp_echo_us", 500, KRuns, fun() ->
         ok = gen_tcp:send(TCPSock, <<"ping">>),
         {ok, <<"ping">>} = gen_tcp:recv(TCPSock, 0)
     end),
@@ -540,15 +531,15 @@ run_micro_ci() ->
     gen_tcp:close(ListenSocket),
     exit(EchoServerPid, kill),
 
-    HttpGwUs = measure_avg_us(500, fun() ->
+    HttpGwCI = measure_sota_ci("http_gateway_us", 100, KRuns, fun() ->
         {ok, {{_, 200, _}, _, _}} = httpc:request(get, {"http://127.0.0.1:8080/health", []}, [], [])
     end),
 
-    RedisGetUs = case gen_tcp:connect("127.0.0.1", 6379, [binary, {active, false}]) of
+    RedisGetCI = case gen_tcp:connect("127.0.0.1", 6379, [binary, {active, false}, {nodelay, true}]) of
         {ok, RS} ->
             ok = gen_tcp:send(RS, <<"*3\r\n$3\r\nSET\r\n$8\r\ntest_key\r\n$2\r\n42\r\n">>),
-            {ok, _} = gen_tcp:recv(RS, 0),
-            V = measure_avg_us(5000, fun() ->
+            {ok, <<"+OK\r\n">>} = gen_tcp:recv(RS, 0),
+            V = measure_sota_ci("redis_get_us", 500, KRuns, fun() ->
                 ok = gen_tcp:send(RS, <<"*2\r\n$3\r\nGET\r\n$8\r\ntest_key\r\n">>),
                 {ok, _} = gen_tcp:recv(RS, 0)
             end),
@@ -557,11 +548,11 @@ run_micro_ci() ->
         _ -> null
     end,
 
-    RedisAuthUs = case gen_tcp:connect("127.0.0.1", 6379, [binary, {active, false}]) of
+    RedisAuthCI = case gen_tcp:connect("127.0.0.1", 6379, [binary, {active, false}, {nodelay, true}]) of
         {ok, ARS} ->
             ok = gen_tcp:send(ARS, <<"*3\r\n$3\r\nSET\r\n$17\r\nauth:micro_client\r\n$12\r\nmicro_secret\r\n">>),
-            {ok, _} = gen_tcp:recv(ARS, 0),
-            V2 = measure_avg_us(5000, fun() ->
+            {ok, <<"+OK\r\n">>} = gen_tcp:recv(ARS, 0),
+            V2 = measure_sota_ci("redis_auth_us", 500, KRuns, fun() ->
                 ok = gen_tcp:send(ARS, <<"*2\r\n$3\r\nGET\r\n$17\r\nauth:micro_client\r\n">>),
                 {ok, _RedisRes} = gen_tcp:recv(ARS, 0),
                 DataToSign = <<"micro_client.", TsBin/binary, ".test_payload">>,
@@ -572,18 +563,18 @@ run_micro_ci() ->
         _ -> null
     end,
 
-    RedisSagaUs = case gen_tcp:connect("127.0.0.1", 6379, [binary, {active, false}]) of
+    RedisSagaCI = case gen_tcp:connect("127.0.0.1", 6379, [binary, {active, false}, {nodelay, true}]) of
         {ok, SRS} ->
-            V3 = measure_avg_us(2000, fun() -> run_sota_saga(SRS, 2) end),
+            V3 = measure_sota_ci("redis_saga_2step_us", 200, KRuns, fun() -> run_sota_saga(SRS, 2) end),
             gen_tcp:close(SRS),
             V3;
         _ -> null
     end,
 
-    ConsulDiscUs = case httpc:request(put, {"http://127.0.0.1:8500/v1/agent/service/register", [], "application/json",
+    ConsulDiscCI = case httpc:request(put, {"http://127.0.0.1:8500/v1/agent/service/register", [], "application/json",
                                             "{\"ID\":\"test_service\",\"Name\":\"test_service\",\"Address\":\"127.0.0.1\",\"Port\":8080}"}, [], []) of
         {ok, _} ->
-            V4 = measure_avg_us(500, fun() ->
+            V4 = measure_sota_ci("consul_discovery_us", 100, KRuns, fun() ->
                 {ok, {{_, 200, _}, _, _}} = httpc:request(get, {"http://127.0.0.1:8500/v1/catalog/service/test_service", []}, [], [])
             end),
             httpc:request(put, {"http://127.0.0.1:8500/v1/agent/service/deregister/test_service", [], "", ""}, [], []),
@@ -591,18 +582,18 @@ run_micro_ci() ->
         _ -> null
     end,
 
-    ConsulKvUs = case httpc:request(put, {"http://127.0.0.1:8500/v1/kv/test_key", [], "text/plain", "42"}, [], []) of
+    ConsulKvCI = case httpc:request(put, {"http://127.0.0.1:8500/v1/kv/test_key", [], "text/plain", "42"}, [], []) of
         {ok, _} ->
-            measure_avg_us(500, fun() ->
+            measure_sota_ci("consul_kv_us", 100, KRuns, fun() ->
                 {ok, {{_, 200, _}, _, _}} = httpc:request(get, {"http://127.0.0.1:8500/v1/kv/test_key", []}, [], [])
             end);
         _ -> null
     end,
 
     ContractJson = jsx:encode(Contract),
-    ConsulContractUs = case httpc:request(put, {"http://127.0.0.1:8500/v1/kv/contracts/micro_svc", [], "application/json", ContractJson}, [], []) of
+    ConsulContractCI = case httpc:request(put, {"http://127.0.0.1:8500/v1/kv/contracts/micro_svc", [], "application/json", ContractJson}, [], []) of
         {ok, _} ->
-            measure_avg_us(500, fun() ->
+            measure_sota_ci("consul_contract_us", 100, KRuns, fun() ->
                 {ok, {{_, 200, _}, _, Body}} = httpc:request(get, {"http://127.0.0.1:8500/v1/kv/contracts/micro_svc?raw", []}, [], []),
                 Decoded = jsx:decode(list_to_binary(Body), [return_maps]),
                 Methods = maps:get(<<"methods">>, Decoded),
@@ -615,10 +606,10 @@ run_micro_ci() ->
         _ -> null
     end,
 
-    ConsulRouteUs = case httpc:request(put, {"http://127.0.0.1:8500/v1/agent/service/register", [], "application/json",
+    ConsulRouteCI = case httpc:request(put, {"http://127.0.0.1:8500/v1/agent/service/register", [], "application/json",
                                              "{\"ID\":\"routing_service\",\"Name\":\"routing_service\",\"Address\":\"127.0.0.1\",\"Port\":8080}"}, [], []) of
         {ok, _} ->
-            V5 = measure_avg_us(500, fun() ->
+            V5 = measure_sota_ci("consul_route_us", 100, KRuns, fun() ->
                 {ok, {{_, 200, _}, _, Body}} = httpc:request(get, {"http://127.0.0.1:8500/v1/health/service/routing_service", []}, [], []),
                 [First | _] = jsx:decode(list_to_binary(Body), [return_maps]),
                 _ = maps:get(<<"Service">>, First)
@@ -628,7 +619,7 @@ run_micro_ci() ->
         _ -> null
     end,
 
-    ConsulTraceUs = case httpc:request(get, {"http://127.0.0.1:8500/v1/status/leader", []}, [], []) of
+    ConsulTraceCI = case httpc:request(get, {"http://127.0.0.1:8500/v1/status/leader", []}, [], []) of
         {ok, _} ->
             TraceJson = jsx:encode(#{
                 <<"traceId">> => sofia_tracer:generate_id(),
@@ -637,8 +628,8 @@ run_micro_ci() ->
                 <<"startTime">> => erlang:system_time(microsecond),
                 <<"endTime">> => erlang:system_time(microsecond) + 100
             }),
-            measure_avg_us(500, fun() ->
-                {ok, {{_, _, _}, _, _}} = httpc:request(post, {"http://127.0.0.1:8500/v1/kv/traces/bench_span", [], "application/json", TraceJson}, [], [])
+            measure_sota_ci("consul_trace_us", 100, KRuns, fun() ->
+                {ok, {{_, 200, _}, _, _}} = httpc:request(put, {"http://127.0.0.1:8500/v1/kv/traces/bench_span", [], "application/json", TraceJson}, [], [])
             end);
         _ -> null
     end,
@@ -646,7 +637,7 @@ run_micro_ci() ->
     %% Saga step scalability N = [2, 4, 8, 16, 32] (50 trials each)
     SagaSizes = [2, 4, 8, 16, 32],
     SagaTrials = 50,
-    SagaSock = case gen_tcp:connect("127.0.0.1", 6379, [binary, {active, false}]) of
+    SagaSock = case gen_tcp:connect("127.0.0.1", 6379, [binary, {active, false}, {nodelay, true}]) of
         {ok, Sck} -> Sck;
         _ -> undefined
     end,
@@ -679,16 +670,22 @@ run_micro_ci() ->
     end, SagaSizes),
     case SagaSock of undefined -> ok; _ -> gen_tcp:close(SagaSock) end,
 
+    SotaCIMap = #{
+        tcp_echo_us => TcpEchoCI, http_gateway_us => HttpGwCI,
+        redis_get_us => RedisGetCI, redis_auth_us => RedisAuthCI,
+        redis_saga_2step_us => RedisSagaCI,
+        consul_discovery_us => ConsulDiscCI,
+        consul_kv_us => ConsulKvCI,
+        consul_contract_us => ConsulContractCI,
+        consul_route_us => ConsulRouteCI,
+        consul_trace_us => ConsulTraceCI
+    },
+    SotaMeanMap = maps:map(fun(_K, null) -> null; (_K, M) -> maps:get(mean_us, M) end, SotaCIMap),
+
     write_micro_json("benchmarks/results/microbench_results.json",
                      LocalResults,
-                     #{tcp_echo_us => TcpEchoUs, http_gateway_us => HttpGwUs,
-                       redis_get_us => RedisGetUs, redis_auth_us => RedisAuthUs,
-                       redis_saga_2step_us => RedisSagaUs,
-                       consul_discovery_us => ConsulDiscUs,
-                       consul_kv_us => ConsulKvUs,
-                       consul_contract_us => ConsulContractUs,
-                       consul_route_us => ConsulRouteUs,
-                       consul_trace_us => ConsulTraceUs},
+                     SotaMeanMap,
+                     SotaCIMap,
                      SagaScaling),
     ok.
 
@@ -728,10 +725,50 @@ measure_avg_us(Iterations, Fun) ->
     T2 = erlang:monotonic_time(nanosecond),
     (T2 - T1) / float(Iterations) / 1000.0.
 
+measure_sota_ci(Label, NRun, KRuns, Fun) ->
+    _ = [Fun() || _ <- lists:seq(1, min(20, max(5, NRun div 10)))],
+    Runs = [
+        [begin
+            T1 = erlang:monotonic_time(nanosecond),
+            Fun(),
+            T2 = erlang:monotonic_time(nanosecond),
+            (T2 - T1) / 1000.0
+        end || _ <- lists:seq(1, NRun)]
+     || _ <- lists:seq(1, KRuns)],
+    RunMeans = [mean(R) || R <- Runs],
+    Pooled = lists:sort(lists:append(Runs)),
+    NTotal = length(Pooled),
+    GMean = mean(Pooled),
+    RStd = std_dev_sample(RunMeans),
+    CiMargin = 1.96 * RStd / math:sqrt(float(KRuns)),
+    P50 = percentile(Pooled, NTotal, 0.50),
+    P99 = percentile(Pooled, NTotal, 0.99),
+    io:format("  SOTA ~s (N_run=~b, K=~b): Mean=~.2f us | Std=~.2f | 95% CI [~.2f, ~.2f] | P50=~.2f | P99=~.2f~n",
+              [Label, NRun, KRuns, GMean, RStd, GMean - CiMargin, GMean + CiMargin, P50, P99]),
+    #{
+        n_run => NRun, k_runs => KRuns, total_samples => NTotal,
+        mean_us => GMean, run_std_us => RStd,
+        ci95_low_us => GMean - CiMargin, ci95_high_us => GMean + CiMargin,
+        p50_us => P50, p99_us => P99
+    }.
+
 fmt_opt_float(null) -> "null";
 fmt_opt_float(V) when is_number(V) -> lists:flatten(io_lib:format("~.4f", [float(V)])).
 
-write_micro_json(Path, LocalResults, SotaMap, SagaScaling) ->
+fmt_opt_ci(null) -> "null";
+fmt_opt_ci(M) when is_map(M) ->
+    lists:flatten(io_lib:format(
+        "{\"n_run\": ~b, \"k_runs\": ~b, \"total_samples\": ~b, "
+        "\"mean_us\": ~.4f, \"run_std_us\": ~.4f, "
+        "\"ci95_low_us\": ~.4f, \"ci95_high_us\": ~.4f, "
+        "\"p50_us\": ~.4f, \"p99_us\": ~.4f}",
+        [maps:get(n_run, M), maps:get(k_runs, M), maps:get(total_samples, M),
+         maps:get(mean_us, M), maps:get(run_std_us, M),
+         maps:get(ci95_low_us, M), maps:get(ci95_high_us, M),
+         maps:get(p50_us, M), maps:get(p99_us, M)]
+    )).
+
+write_micro_json(Path, LocalResults, SotaMap, SotaCIMap, SagaScaling) ->
     ok = filelib:ensure_dir(Path),
     LocalEntries = [lists:flatten(io_lib:format(
         "    {\"id\": \"~s\", \"label\": \"~s\", \"n_run\": ~b, \"k_runs\": ~b, \"total_samples\": ~b, "
@@ -768,6 +805,18 @@ write_micro_json(Path, LocalResults, SotaMap, SagaScaling) ->
         "    \"consul_route_us\": ~s,\n"
         "    \"consul_trace_us\": ~s\n"
         "  },\n"
+        "  \"sota_ci\": {\n"
+        "    \"tcp_echo_us\": ~s,\n"
+        "    \"http_gateway_us\": ~s,\n"
+        "    \"redis_get_us\": ~s,\n"
+        "    \"redis_auth_us\": ~s,\n"
+        "    \"redis_saga_2step_us\": ~s,\n"
+        "    \"consul_discovery_us\": ~s,\n"
+        "    \"consul_kv_us\": ~s,\n"
+        "    \"consul_contract_us\": ~s,\n"
+        "    \"consul_route_us\": ~s,\n"
+        "    \"consul_trace_us\": ~s\n"
+        "  },\n"
         "  \"saga_scalability\": [\n~s\n  ]\n"
         "}\n",
         [erlang:system_info(otp_release), erlang:system_info(version),
@@ -783,6 +832,16 @@ write_micro_json(Path, LocalResults, SotaMap, SagaScaling) ->
          fmt_opt_float(maps:get(consul_contract_us, SotaMap)),
          fmt_opt_float(maps:get(consul_route_us, SotaMap)),
          fmt_opt_float(maps:get(consul_trace_us, SotaMap)),
+         fmt_opt_ci(maps:get(tcp_echo_us, SotaCIMap)),
+         fmt_opt_ci(maps:get(http_gateway_us, SotaCIMap)),
+         fmt_opt_ci(maps:get(redis_get_us, SotaCIMap)),
+         fmt_opt_ci(maps:get(redis_auth_us, SotaCIMap)),
+         fmt_opt_ci(maps:get(redis_saga_2step_us, SotaCIMap)),
+         fmt_opt_ci(maps:get(consul_discovery_us, SotaCIMap)),
+         fmt_opt_ci(maps:get(consul_kv_us, SotaCIMap)),
+         fmt_opt_ci(maps:get(consul_contract_us, SotaCIMap)),
+         fmt_opt_ci(maps:get(consul_route_us, SotaCIMap)),
+         fmt_opt_ci(maps:get(consul_trace_us, SotaCIMap)),
          string:join(SagaEntries, ",\n")]
     ),
     ok = file:write_file(Path, Json),
@@ -793,26 +852,32 @@ write_micro_json(Path, LocalResults, SotaMap, SagaScaling) ->
 %% ===================================================================
 
 run_fault_and_resource() ->
-    %% 1. Cold-boot initialization latency (stop sofia if already running)
-    catch application:stop(sofia),
-    BootStart = erlang:monotonic_time(nanosecond),
+    %% 1. Warm application restart latency (ensure started once, then stop/start sofia)
     application:start(sasl),
     {ok, _} = application:ensure_all_started(sofia),
+    ok = application:stop(sofia),
+    BootStart = erlang:monotonic_time(nanosecond),
+    {ok, _} = application:ensure_all_started(sofia),
     BootEnd = erlang:monotonic_time(nanosecond),
-    BootMs = (BootEnd - BootStart) / 1.0e6,
+    WarmRestartMs = (BootEnd - BootStart) / 1.0e6,
 
-    %% 2. Single idle worker process memory footprint
-    SampleWorker = spawn(fun L() -> receive stop -> ok; _ -> L() end end),
+    %% 2. Single registered sofia_service_skeleton (gen_server) memory footprint
+    {ok, SampleWorker} = sofia_service_skeleton:start_link(res_sample_svc),
     timer:sleep(10),
     {memory, SingleProcBytes} = erlang:process_info(SampleWorker, memory),
-    SampleWorker ! stop,
+    ok = sofia_service_skeleton:stop(SampleWorker),
 
-    %% 3. Total BEAM memory with 10,000 idle connection/service actor processes
+    %% 3. Total BEAM memory with 10,000 registered sofia_service_skeleton (gen_server) actors
+    erlang:garbage_collect(),
+    timer:sleep(20),
     MemBefore10k = erlang:memory(total),
-    IdleProcs = [spawn(fun L() -> receive stop -> ok; _ -> L() end end) || _ <- lists:seq(1, 10000)],
+    PoolProcs = [begin
+        {ok, P} = sofia_service_skeleton:start_link(res_pool_svc),
+        P
+    end || _ <- lists:seq(1, 10000)],
     timer:sleep(50),
     MemWith10k = erlang:memory(total),
-    lists:foreach(fun(P) -> P ! stop end, IdleProcs),
+    lists:foreach(fun(P) -> ok = sofia_service_skeleton:stop(P) end, PoolProcs),
     timer:sleep(50),
 
     %% 4. Supervisor one_for_all crash recovery latency
@@ -842,9 +907,10 @@ run_fault_and_resource() ->
         "  \"meta\": {\n"
         "    \"otp_release\": \"~s\",\n"
         "    \"erts_version\": \"~s\",\n"
-        "    \"timestamp_utc\": ~b\n"
+        "    \"timestamp_utc\": ~b,\n"
+        "    \"actor_type\": \"sofia_service_skeleton (gen_server)\"\n"
         "  },\n"
-        "  \"cold_boot_ms\": ~.4f,\n"
+        "  \"warm_app_restart_ms\": ~.4f,\n"
         "  \"single_actor_bytes\": ~b,\n"
         "  \"single_actor_kb\": ~.4f,\n"
         "  \"beam_mem_before_10k_mb\": ~.4f,\n"
@@ -855,14 +921,14 @@ run_fault_and_resource() ->
         "}\n",
         [erlang:system_info(otp_release), erlang:system_info(version),
          erlang:system_time(second),
-         BootMs, SingleProcBytes, SingleProcBytes / 1024.0,
+         WarmRestartMs, SingleProcBytes, SingleProcBytes / 1024.0,
          MemBefore10k / 1048576.0, MemWith10k / 1048576.0,
          (MemWith10k - MemBefore10k) / 1048576.0,
          SupRecoveryMs, OpenFailUs]
     ),
     ok = file:write_file(OutPath, Json),
-    io:format("Fault/Resource: boot=~.2f ms | actor=~.2f KB | 10k_actors_total=~.2f MB (delta=~.2f MB) | sup_recovery=~.2f ms | breaker_open=~.2f us~n",
-              [BootMs, SingleProcBytes / 1024.0, MemWith10k / 1048576.0,
+    io:format("Fault/Resource: warm_restart=~.2f ms | gen_server_actor=~.2f KB | 10k_actors_total=~.2f MB (delta=~.2f MB) | sup_recovery=~.2f ms | breaker_open=~.2f us~n",
+              [WarmRestartMs, SingleProcBytes / 1024.0, MemWith10k / 1048576.0,
                (MemWith10k - MemBefore10k) / 1048576.0, SupRecoveryMs, OpenFailUs]),
     ok.
 
@@ -894,16 +960,7 @@ run_same_beam_echo(PerRun, KRuns)
     BootStart = erlang:monotonic_time(nanosecond),
     application:start(sasl),
     application:ensure_all_started(sofia),
-    EchoPid = spawn(fun L() ->
-        receive
-            {'$gen_call', From, {echo, Payload}} ->
-                gen_server:reply(From, {ok, Payload}),
-                L();
-            stop -> ok;
-            _ -> L()
-        end
-    end),
-    ok = sofia_registry:register_service(cloudi_parity_echo, EchoPid),
+    {ok, EchoPid} = sofia_service_skeleton:start_link(cloudi_parity_echo),
     BootEnd = erlang:monotonic_time(nanosecond),
     BootMs = (BootEnd - BootStart) / 1.0e6,
 
@@ -933,19 +990,23 @@ run_same_beam_echo(PerRun, KRuns)
     CiMargin = 1.96 * RStd / math:sqrt(float(KRuns)),
     MemMb = erlang:memory(total) / 1048576.0,
 
-    %% Concurrent client throughput scaling (matches CloudI harness levels)
+    %% Concurrent client throughput scaling with ready/go barrier (matches CloudI harness)
     ClientLevels = [1, 4, 16, 64, 256],
     ThrEntries = lists:map(fun(NumClients) ->
         OpsPerClient = 100,
         Parent = self(),
-        Wall0 = erlang:monotonic_time(nanosecond),
         Workers = [spawn_link(fun() ->
+            Parent ! {ready, self()},
+            receive go -> ok end,
             lists:foreach(fun(_) ->
                 {ok, P} = sofia_registry:discover(cloudi_parity_echo),
                 {ok, Payload} = gen_server:call(P, {echo, Payload})
             end, lists:seq(1, OpsPerClient)),
             Parent ! {done, self()}
         end) || _ <- lists:seq(1, NumClients)],
+        [receive {ready, W} -> ok end || W <- Workers],
+        Wall0 = erlang:monotonic_time(nanosecond),
+        [W ! go || W <- Workers],
         [receive {done, W} -> ok end || W <- Workers],
         Wall1 = erlang:monotonic_time(nanosecond),
         ElapsedSec = erlang:max(1.0e-6, (Wall1 - Wall0) / 1.0e9),
@@ -953,8 +1014,7 @@ run_same_beam_echo(PerRun, KRuns)
         lists:flatten(io_lib:format("{\"clients\": ~b, \"throughput_rps\": ~.2f}", [NumClients, Thr]))
     end, ClientLevels),
 
-    ok = sofia_registry:deregister_service(cloudi_parity_echo, EchoPid),
-    EchoPid ! stop,
+    ok = sofia_service_skeleton:stop(EchoPid),
 
     OutPath = "benchmarks/results/sofia_same_beam_raw.json",
     ok = filelib:ensure_dir(OutPath),
@@ -1283,25 +1343,25 @@ run_scalability_matrix(Mode) ->
         }
     end, ServiceLevels),
 
-    %% Axis 3: Telemetry Span Accumulation (Verifying O(1) EWMA Routing)
+    %% Axis 3: Telemetry Span Accumulation (Verifying O(1) EWMA Routing with sampling disabled)
     io:format("~n=== Scalability Axis 3: O(1) EWMA Routing vs. Stored Spans ===~n"),
     ok = sofia_tracer:clear(),
+    0 = mnesia:table_info(span, size),
     ok = sofia_tracer:set_target_rate(1.0e9),
-    ok = sofia_tracer:set_max_memory(1.0e9),
+    ok = sofia_tracer:set_max_memory(0.0),
     EwmaPid = spawn(fun L() -> receive stop -> ok; _ -> L() end end),
     ok = sofia_registry:register_service(ewma_route_svc, EwmaPid),
     SimpleRouteFun = fun(_, Pids) -> {ok, hd(Pids)} end,
     SpanResults = lists:map(fun(TargetSpanCount) ->
-        CurrentSpans = case mnesia:table_info(span, size) of
-            N when is_integer(N) -> N;
-            _ -> 0
-        end,
+        CurrentSpans = mnesia:table_info(span, size),
         ToInsert = max(0, TargetSpanCount - CurrentSpans),
         Tid = sofia_tracer:generate_id(),
         lists:foreach(fun(_) ->
             {ok, Sid} = sofia_tracer:start_span(Tid, ewma_route_svc, undefined),
             ok = sofia_tracer:end_span(Tid, Sid)
         end, lists:seq(1, ToInsert)),
+        ActualSpans = mnesia:table_info(span, size),
+        TargetSpanCount = ActualSpans,
         RouteLats = [begin
             T1 = erlang:monotonic_time(nanosecond),
             {ok, _} = sofia_router:route(ewma_route_svc, #{}, SimpleRouteFun),
@@ -1314,20 +1374,52 @@ run_scalability_matrix(Mode) ->
         SpanMemWords = mnesia:table_info(span, memory),
         SpanMemMb = (SpanMemWords * erlang:system_info(wordsize)) / 1048576.0,
         io:format("StoredSpans=~5b | route_mean=~6.2f us | route_p99=~6.2f us | span_mem=~6.2f MB~n",
-                  [TargetSpanCount, RouteMean, RouteP99, SpanMemMb]),
+                  [ActualSpans, RouteMean, RouteP99, SpanMemMb]),
         #{
-            stored_spans => TargetSpanCount,
+            stored_spans => ActualSpans,
             route_mean_us => RouteMean,
             route_p99_us => RouteP99,
             span_table_mb => SpanMemMb
         }
     end, SpanLevels),
+
+    %% Axis 3b: Adaptive Head-Based Sampling Memory Cap Verification
+    io:format("~n=== Scalability Axis 3b: Adaptive Sampling Memory Cap ===~n"),
+    ok = sofia_tracer:clear(),
+    0 = mnesia:table_info(span, size),
+    CapMaxBytes = 2.0 * 1048576.0,
+    ok = sofia_tracer:set_target_rate(1000.0),
+    ok = sofia_tracer:set_max_memory(CapMaxBytes),
+    EmitCount = 20000,
+    AdaptTid = sofia_tracer:generate_id(),
+    lists:foreach(fun(_) ->
+        {ok, Sid} = sofia_tracer:start_span(AdaptTid, ewma_route_svc, undefined),
+        ok = sofia_tracer:end_span(AdaptTid, Sid)
+    end, lists:seq(1, EmitCount)),
+    StoredAfter = mnesia:table_info(span, size),
+    SpanMemAfterMb = (mnesia:table_info(span, memory) * erlang:system_info(wordsize)) / 1048576.0,
+    {ok, AdaptMetrics} = sofia_tracer:get_metrics(),
+    EwmaAfterUs = sofia_tracer:get_ewma_latency(ewma_route_svc, node()),
+    true = (StoredAfter < EmitCount),
+    true = (SpanMemAfterMb =< 2.0),
+    io:format("AdaptiveCap: emitted=~b | stored=~b | span_mem=~.4f MB (cap=2.00 MB) | sigma=~.4f | ewma=~b us~n",
+              [EmitCount, StoredAfter, SpanMemAfterMb, maps:get(sigma, AdaptMetrics), EwmaAfterUs]),
+    AdaptiveSampling = #{
+        emitted_spans => EmitCount,
+        stored_spans => StoredAfter,
+        r_target => maps:get(r_target, AdaptMetrics),
+        m_max_mb => CapMaxBytes / 1048576.0,
+        span_table_mb => SpanMemAfterMb,
+        sigma_final => maps:get(sigma, AdaptMetrics),
+        ewma_us => EwmaAfterUs
+    },
+
     ok = sofia_registry:deregister_service(ewma_route_svc, EwmaPid),
     EwmaPid ! stop,
     ok = sofia_tracer:clear(),
 
     write_scalability_json("benchmarks/results/scalability_results.json",
-                           ClientResults, ServiceResults, SpanResults),
+                           ClientResults, ServiceResults, SpanResults, AdaptiveSampling),
     ok.
 
 write_ablation_json(Path, Results, IterationsPerRun, KRuns) ->
@@ -1373,7 +1465,7 @@ write_ablation_json(Path, Results, IterationsPerRun, KRuns) ->
     ok = file:write_file(Path, Json),
     io:format("Wrote ablation JSON to ~s~n", [Path]).
 
-write_scalability_json(Path, ClientRes, ServiceRes, SpanRes) ->
+write_scalability_json(Path, ClientRes, ServiceRes, SpanRes, AdaptRes) ->
     ok = filelib:ensure_dir(Path),
     ClientJson = [lists:flatten(io_lib:format(
         "    {\"clients\": ~b, \"total_ops\": ~b, \"throughput_rps\": ~.2f, \"mean_us\": ~.4f, \"p50_us\": ~.4f, \"p99_us\": ~.4f, \"beam_memory_mb\": ~.4f, \"process_count\": ~b}",
@@ -1391,6 +1483,21 @@ write_scalability_json(Path, ClientRes, ServiceRes, SpanRes) ->
         [maps:get(stored_spans, R), maps:get(route_mean_us, R),
          maps:get(route_p99_us, R), maps:get(span_table_mb, R)]
     )) || R <- SpanRes],
+    AdaptJson = lists:flatten(io_lib:format(
+        "  \"adaptive_sampling\": {\n"
+        "    \"emitted_spans\": ~b,\n"
+        "    \"stored_spans\": ~b,\n"
+        "    \"r_target\": ~.2f,\n"
+        "    \"m_max_mb\": ~.2f,\n"
+        "    \"span_table_mb\": ~.4f,\n"
+        "    \"sigma_final\": ~.6f,\n"
+        "    \"ewma_us\": ~b\n"
+        "  }\n",
+        [maps:get(emitted_spans, AdaptRes), maps:get(stored_spans, AdaptRes),
+         maps:get(r_target, AdaptRes), maps:get(m_max_mb, AdaptRes),
+         maps:get(span_table_mb, AdaptRes), maps:get(sigma_final, AdaptRes),
+         maps:get(ewma_us, AdaptRes)]
+    )),
     Json = io_lib:format(
         "{\n"
         "  \"meta\": {\n"
@@ -1400,13 +1507,15 @@ write_scalability_json(Path, ClientRes, ServiceRes, SpanRes) ->
         "  },\n"
         "  \"client_scaling\": [\n~s\n  ],\n"
         "  \"service_scaling\": [\n~s\n  ],\n"
-        "  \"span_ewma_scaling\": [\n~s\n  ]\n"
+        "  \"span_ewma_scaling\": [\n~s\n  ],\n"
+        "~s"
         "}\n",
         [erlang:system_info(otp_release), erlang:system_info(version),
          erlang:system_time(second),
          string:join(ClientJson, ",\n"),
          string:join(ServiceJson, ",\n"),
-         string:join(SpanJson, ",\n")]
+         string:join(SpanJson, ",\n"),
+         AdaptJson]
     ),
     ok = file:write_file(Path, Json),
     io:format("Wrote scalability JSON to ~s~n", [Path]).

@@ -1,0 +1,33 @@
+{
+  "meta": {
+    "stack": "SOFIA Cowboy HTTP-Ingress Gateway (Erlang/OTP 27, 8 stages)",
+    "per_run_iterations": 1000,
+    "concurrency": 8,
+    "payload_bytes": 2048,
+    "cpu_limits": "uncapped",
+    "k_runs": 10,
+    "timestamp_utc": 1798506290
+  },
+  "total_composite": {
+    "total_samples": 10000,
+    "k_runs": 10,
+    "mean_us": 2251.4652,
+    "run_std_us": 137.4673,
+    "ci95_low_us": 2166.2621,
+    "ci95_high_us": 2336.6683,
+    "min_us": 441.075,
+    "p50_us": 2146.32,
+    "p95_us": 3319.486,
+    "p99_us": 4406.739,
+    "p99_9_us": 9782.798,
+    "max_us": 15691.762,
+    "mean_throughput_rps": 3530.87
+  },
+  "container_stats": {
+    "sofia-http-bench": {
+      "cpu_perc": "0.18%",
+      "mem_usage": "131.9MiB / 15.42GiB",
+      "mem_perc": "0.84%"
+    }
+  }
+}

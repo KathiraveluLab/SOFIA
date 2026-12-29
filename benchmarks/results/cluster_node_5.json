@@ -1,1 +1,1 @@
-{"nodes": 5, "discovery_mean_us": 130.3415, "discovery_p99_us": 705.2310, "qos_route_mean_us": 670.0007, "qos_route_p99_us": 1708.4700, "config_sync_mean_us": 342.6277, "config_sync_p99_us": 1416.1510, "throughput_rps": 7534.01, "avg_node_memory_mb": 35.3026}
+{"nodes": 5, "discovery_mean_us": 0.9603, "discovery_p99_us": 10.5320, "qos_route_mean_us": 318.2029, "qos_route_p99_us": 1003.9950, "config_sync_mean_us": 137.8273, "config_sync_p99_us": 314.9170, "throughput_rps": 51830.14, "avg_node_memory_mb": 35.5578}

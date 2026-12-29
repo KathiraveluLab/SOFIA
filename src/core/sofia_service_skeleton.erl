@@ -68,6 +68,9 @@ init([ServiceType]) ->
 handle_call(ping, _From, State) ->
     {reply, pong, State};
 
+handle_call({echo, Payload}, _From, State) ->
+    {reply, {ok, Payload}, State};
+
 %% TODO: Implement your service's call handlers here
 handle_call({custom_request, _RequestPayload}, _From, State) ->
     %% Process request...

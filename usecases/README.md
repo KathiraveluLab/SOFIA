@@ -86,13 +86,19 @@ bash usecases/run_cluster_scalability.sh 5
 ```
 Output: `benchmarks/results/cluster_scalability.json`.
 
-### 4. Wired Competing Architecture (`competing_stack/`)
-Deploys a Docker Compose stack wiring **Envoy v1.29.1**, **Consul v1.18.1**, **Redis v7.2.4**, and a multi-threaded HTTP backend (`backend_service.py`) mirroring the 6-stage Healthcare & Finance composite workflow across **8 concurrent worker clients** (matching `portal_interconnection`'s concurrency). Both client and server sockets enable `TCP_NODELAY` to avoid artificial delayed-ACK penalties. Custom host ports can be supplied via environment variables (`REDIS_HOST_PORT`, `CONSUL_HOST_PORT`, `ENVOY_HOST_PORT`, `ENVOY_ADMIN_PORT`):
+### 4. Wired Competing Architecture & SOFIA HTTP-Ingress (`competing_stack/`)
+Deploys an uncapped Docker Compose stack wiring **Envoy v1.29.1** (`--concurrency 8`), **Consul v1.18.1**, **Redis v7.2.4**, and a multi-threaded HTTP backend (`backend_service.py`) mirroring the 6-stage Healthcare & Finance composite workflow across **8 concurrent Python worker clients** with an exact **2,048 B** JSON payload. Both client and server sockets enable `TCP_NODELAY` to avoid artificial delayed-ACK penalties. Custom host ports can be supplied via environment variables (`REDIS_HOST_PORT`, `CONSUL_HOST_PORT`, `ENVOY_HOST_PORT`, `ENVOY_ADMIN_PORT`):
 ```bash
-REDIS_HOST_PORT=16379 CONSUL_HOST_PORT=18500 ENVOY_HOST_PORT=18000 ENVOY_ADMIN_PORT=19901 \
+REDIS_HOST_PORT=16379 CONSUL_HOST_PORT=18500 ENVOY_HOST_PORT=11000 ENVOY_ADMIN_PORT=19901 \
     bash usecases/competing_stack/run_competing_stack_bench.sh 1000 10 8
 ```
 Output: `benchmarks/results/competing_stack_results.json` (includes `docker stats --no-stream` container RSS memory).
+
+For apples-to-apples HTTP-to-HTTP parity, `run_sofia_http_bench.sh` launches SOFIA's Cowboy HTTP-ingress gateway (`sofia_http_bench_server.erl`, uncapped CPUs, all 8 governance stages) and drives it with the identical 8-worker Python client and exact 2,048 B payload (`bench_sofia_http.py`):
+```bash
+bash usecases/competing_stack/run_sofia_http_bench.sh 1000 10 8
+```
+Output: `benchmarks/results/sofia_http_results.json`.
 
 ### 5. Same-BEAM CloudI Comparison (`cloudi_benchmark/`)
 Builds an Ubuntu 24.04 container with **CloudI v2.0.7** (Erlang-only build) and executes both `cloudi_bench_service:run_bench/2` and `sofia_bench:run_same_beam_echo/2` inside the exact same container and BEAM VM:

@@ -3,37 +3,49 @@
     "otp_release": "27",
     "erts_version": "15.2.7.16",
     "schedulers_online": 8,
-    "timestamp_utc": 1798431637
+    "timestamp_utc": 1798506052
   },
   "local_subsystems": [
-    {"id": "discovery_pg", "label": "Service Discovery (pg)", "n_run": 10000, "k_runs": 10, "total_samples": 100000, "mean_us": 0.3545, "run_std_us": 0.0988, "ci95_low_us": 0.2932, "ci95_high_us": 0.4157, "p50_us": 0.1960, "p99_us": 0.6930, "p99_9_us": 19.6440, "max_us": 1842.6120},
-    {"id": "circuit_breaker_ets", "label": "Circuit Breaker Check (ETS)", "n_run": 10000, "k_runs": 10, "total_samples": 100000, "mean_us": 0.4306, "run_std_us": 0.1641, "ci95_low_us": 0.3289, "ci95_high_us": 0.5323, "p50_us": 0.2450, "p99_us": 1.9030, "p99_9_us": 25.6180, "max_us": 3416.9500},
-    {"id": "config_update_ets", "label": "Config Update (Local ETS)", "n_run": 10000, "k_runs": 10, "total_samples": 100000, "mean_us": 1.7323, "run_std_us": 0.6525, "ci95_low_us": 1.3279, "ci95_high_us": 2.1367, "p50_us": 0.9910, "p99_us": 3.4260, "p99_9_us": 128.4590, "max_us": 8543.6040},
-    {"id": "dlq_enqueue_cast", "label": "DLQ Enqueue Cast", "n_run": 10000, "k_runs": 10, "total_samples": 100000, "mean_us": 0.7872, "run_std_us": 0.2357, "ci95_low_us": 0.6411, "ci95_high_us": 0.9333, "p50_us": 0.4040, "p99_us": 3.1230, "p99_9_us": 74.3620, "max_us": 1430.9000},
-    {"id": "rate_limiter_mnesia", "label": "Rate Limiter (Mnesia Tx)", "n_run": 2000, "k_runs": 10, "total_samples": 20000, "mean_us": 40.0255, "run_std_us": 1.6573, "ci95_low_us": 38.9983, "ci95_high_us": 41.0527, "p50_us": 28.9490, "p99_us": 220.1480, "p99_9_us": 462.3040, "max_us": 1350.2300},
-    {"id": "hmac_gateway_auth", "label": "HMAC Gateway Auth", "n_run": 2000, "k_runs": 10, "total_samples": 20000, "mean_us": 19.8670, "run_std_us": 2.2813, "ci95_low_us": 18.4530, "ci95_high_us": 21.2810, "p50_us": 13.8470, "p99_us": 119.7440, "p99_9_us": 625.6760, "max_us": 1472.6740},
-    {"id": "contract_validation", "label": "Contract Schema Validation", "n_run": 10000, "k_runs": 10, "total_samples": 100000, "mean_us": 0.2269, "run_std_us": 0.0579, "ci95_low_us": 0.1911, "ci95_high_us": 0.2628, "p50_us": 0.1120, "p99_us": 0.4830, "p99_9_us": 13.2810, "max_us": 571.6530},
-    {"id": "qos_dynamic_routing", "label": "QoS Dynamic Routing (EWMA)", "n_run": 2000, "k_runs": 10, "total_samples": 20000, "mean_us": 0.8787, "run_std_us": 0.2277, "ci95_low_us": 0.7376, "ci95_high_us": 1.0198, "p50_us": 0.8020, "p99_us": 1.3530, "p99_9_us": 31.7020, "max_us": 670.8900},
-    {"id": "distributed_tracing_span", "label": "Distributed Tracing Span", "n_run": 2000, "k_runs": 10, "total_samples": 20000, "mean_us": 17.6876, "run_std_us": 11.9412, "ci95_low_us": 10.2864, "ci95_high_us": 25.0889, "p50_us": 6.6490, "p99_us": 146.1260, "p99_9_us": 356.0750, "max_us": 611.3340},
-    {"id": "saga_wal_2step", "label": "Saga Orchestration WAL", "n_run": 2000, "k_runs": 10, "total_samples": 20000, "mean_us": 103.9492, "run_std_us": 4.4974, "ci95_low_us": 101.1617, "ci95_high_us": 106.7366, "p50_us": 77.5940, "p99_us": 496.5350, "p99_9_us": 787.9950, "max_us": 1893.3940}
+    {"id": "discovery_pg", "label": "Service Discovery (pg)", "n_run": 10000, "k_runs": 10, "total_samples": 100000, "mean_us": 0.2593, "run_std_us": 0.0551, "ci95_low_us": 0.2251, "ci95_high_us": 0.2935, "p50_us": 0.1680, "p99_us": 0.7560, "p99_9_us": 14.1100, "max_us": 1010.5960},
+    {"id": "circuit_breaker_ets", "label": "Circuit Breaker Check (ETS)", "n_run": 10000, "k_runs": 10, "total_samples": 100000, "mean_us": 0.1878, "run_std_us": 0.0433, "ci95_low_us": 0.1610, "ci95_high_us": 0.2146, "p50_us": 0.1370, "p99_us": 1.1010, "p99_9_us": 4.4720, "max_us": 1001.4900},
+    {"id": "config_update_ets", "label": "Config Update (Local ETS)", "n_run": 10000, "k_runs": 10, "total_samples": 100000, "mean_us": 0.7669, "run_std_us": 0.1140, "ci95_low_us": 0.6962, "ci95_high_us": 0.8375, "p50_us": 0.5830, "p99_us": 1.7120, "p99_9_us": 16.2200, "max_us": 1962.9610},
+    {"id": "dlq_enqueue_cast", "label": "DLQ Enqueue Cast", "n_run": 10000, "k_runs": 10, "total_samples": 100000, "mean_us": 0.3870, "run_std_us": 0.0905, "ci95_low_us": 0.3309, "ci95_high_us": 0.4430, "p50_us": 0.2330, "p99_us": 1.6120, "p99_9_us": 12.8050, "max_us": 1423.8150},
+    {"id": "rate_limiter_mnesia", "label": "Rate Limiter (Mnesia Tx)", "n_run": 2000, "k_runs": 10, "total_samples": 20000, "mean_us": 32.1085, "run_std_us": 1.2545, "ci95_low_us": 31.3310, "ci95_high_us": 32.8860, "p50_us": 26.2830, "p99_us": 136.2920, "p99_9_us": 371.4300, "max_us": 1118.0640},
+    {"id": "hmac_gateway_auth", "label": "HMAC Gateway Auth", "n_run": 2000, "k_runs": 10, "total_samples": 20000, "mean_us": 15.4509, "run_std_us": 1.1195, "ci95_low_us": 14.7571, "ci95_high_us": 16.1448, "p50_us": 12.1510, "p99_us": 70.5330, "p99_9_us": 287.1360, "max_us": 4334.2470},
+    {"id": "contract_validation", "label": "Contract Schema Validation", "n_run": 10000, "k_runs": 10, "total_samples": 100000, "mean_us": 0.1629, "run_std_us": 0.0264, "ci95_low_us": 0.1466, "ci95_high_us": 0.1793, "p50_us": 0.0970, "p99_us": 0.2960, "p99_9_us": 0.6830, "max_us": 742.3410},
+    {"id": "qos_dynamic_routing", "label": "QoS Dynamic Routing (EWMA)", "n_run": 2000, "k_runs": 10, "total_samples": 20000, "mean_us": 0.9127, "run_std_us": 0.2247, "ci95_low_us": 0.7734, "ci95_high_us": 1.0520, "p50_us": 0.7110, "p99_us": 1.2780, "p99_9_us": 39.8750, "max_us": 511.5110},
+    {"id": "distributed_tracing_span", "label": "Distributed Tracing Span", "n_run": 2000, "k_runs": 10, "total_samples": 20000, "mean_us": 13.9609, "run_std_us": 8.4857, "ci95_low_us": 8.7014, "ci95_high_us": 19.2204, "p50_us": 5.8350, "p99_us": 84.9070, "p99_9_us": 219.0520, "max_us": 674.0100},
+    {"id": "saga_wal_2step", "label": "Saga Orchestration WAL", "n_run": 2000, "k_runs": 10, "total_samples": 20000, "mean_us": 92.0340, "run_std_us": 9.0560, "ci95_low_us": 86.4211, "ci95_high_us": 97.6469, "p50_us": 71.3670, "p99_us": 429.9880, "p99_9_us": 1015.5310, "max_us": 4113.2920}
   ],
   "sota_baselines": {
-    "tcp_echo_us": 92.4163,
-    "http_gateway_us": 426.4705,
-    "redis_get_us": 274.3478,
-    "redis_auth_us": 238.4099,
-    "redis_saga_2step_us": 910.4310,
-    "consul_discovery_us": 447.4268,
-    "consul_kv_us": 382.0289,
-    "consul_contract_us": 353.3759,
-    "consul_route_us": 512.4049,
-    "consul_trace_us": 332.0814
+    "tcp_echo_us": 71.5163,
+    "http_gateway_us": 207.8889,
+    "redis_get_us": 160.8848,
+    "redis_auth_us": 185.6535,
+    "redis_saga_2step_us": 707.9197,
+    "consul_discovery_us": 728.0925,
+    "consul_kv_us": 685.8819,
+    "consul_contract_us": 637.4340,
+    "consul_route_us": 876.8517,
+    "consul_trace_us": 735.5375
+  },
+  "sota_ci": {
+    "tcp_echo_us": {"n_run": 500, "k_runs": 10, "total_samples": 5000, "mean_us": 71.5163, "run_std_us": 12.5488, "ci95_low_us": 63.7385, "ci95_high_us": 79.2942, "p50_us": 55.3980, "p99_us": 282.3110},
+    "http_gateway_us": {"n_run": 100, "k_runs": 10, "total_samples": 1000, "mean_us": 207.8889, "run_std_us": 16.9667, "ci95_low_us": 197.3729, "ci95_high_us": 218.4050, "p50_us": 187.3130, "p99_us": 549.8840},
+    "redis_get_us": {"n_run": 500, "k_runs": 10, "total_samples": 5000, "mean_us": 160.8848, "run_std_us": 10.6432, "ci95_low_us": 154.2880, "ci95_high_us": 167.4815, "p50_us": 144.8800, "p99_us": 362.3130},
+    "redis_auth_us": {"n_run": 500, "k_runs": 10, "total_samples": 5000, "mean_us": 185.6535, "run_std_us": 19.3662, "ci95_low_us": 173.6502, "ci95_high_us": 197.6568, "p50_us": 159.1240, "p99_us": 483.5540},
+    "redis_saga_2step_us": {"n_run": 200, "k_runs": 10, "total_samples": 2000, "mean_us": 707.9197, "run_std_us": 61.0556, "ci95_low_us": 670.0770, "ci95_high_us": 745.7623, "p50_us": 649.4980, "p99_us": 1518.0710},
+    "consul_discovery_us": {"n_run": 100, "k_runs": 10, "total_samples": 1000, "mean_us": 728.0925, "run_std_us": 95.9041, "ci95_low_us": 668.6505, "ci95_high_us": 787.5345, "p50_us": 644.2380, "p99_us": 2312.2100},
+    "consul_kv_us": {"n_run": 100, "k_runs": 10, "total_samples": 1000, "mean_us": 685.8819, "run_std_us": 96.6478, "ci95_low_us": 625.9790, "ci95_high_us": 745.7848, "p50_us": 615.4700, "p99_us": 2047.6550},
+    "consul_contract_us": {"n_run": 100, "k_runs": 10, "total_samples": 1000, "mean_us": 637.4340, "run_std_us": 75.2066, "ci95_low_us": 590.8204, "ci95_high_us": 684.0475, "p50_us": 587.2980, "p99_us": 1475.6100},
+    "consul_route_us": {"n_run": 100, "k_runs": 10, "total_samples": 1000, "mean_us": 876.8517, "run_std_us": 81.5551, "ci95_low_us": 826.3033, "ci95_high_us": 927.4000, "p50_us": 808.2560, "p99_us": 2258.1440},
+    "consul_trace_us": {"n_run": 100, "k_runs": 10, "total_samples": 1000, "mean_us": 735.5375, "run_std_us": 97.5322, "ci95_low_us": 675.0864, "ci95_high_us": 795.9885, "p50_us": 678.2060, "p99_us": 1917.8940}
   },
   "saga_scalability": [
-    {"n": 2, "sofia_mean_us": 98.9150, "sofia_std_us": 55.5839, "sota_mean_us": 756.5926, "sota_std_us": 294.0372},
-    {"n": 4, "sofia_mean_us": 156.5016, "sofia_std_us": 83.4483, "sota_mean_us": 1363.4809, "sota_std_us": 378.8654},
-    {"n": 8, "sofia_mean_us": 296.8885, "sofia_std_us": 128.7409, "sota_mean_us": 2199.4716, "sota_std_us": 564.1024},
-    {"n": 16, "sofia_mean_us": 537.2193, "sofia_std_us": 200.2375, "sota_mean_us": 4224.2233, "sota_std_us": 745.1185},
-    {"n": 32, "sofia_mean_us": 1282.1563, "sofia_std_us": 324.1119, "sota_mean_us": 7244.8083, "sota_std_us": 871.2241}
+    {"n": 2, "sofia_mean_us": 79.5324, "sofia_std_us": 27.3076, "sota_mean_us": 1012.5242, "sota_std_us": 345.5416},
+    {"n": 4, "sofia_mean_us": 271.2123, "sofia_std_us": 334.8184, "sota_mean_us": 1708.3235, "sota_std_us": 687.3345},
+    {"n": 8, "sofia_mean_us": 315.2249, "sofia_std_us": 161.2347, "sota_mean_us": 2512.2229, "sota_std_us": 903.7319},
+    {"n": 16, "sofia_mean_us": 472.4438, "sofia_std_us": 124.0470, "sota_mean_us": 3525.2729, "sota_std_us": 862.9862},
+    {"n": 32, "sofia_mean_us": 1037.0708, "sofia_std_us": 195.3995, "sota_mean_us": 5891.4614, "sota_std_us": 822.8272}
   ]
 }

@@ -207,10 +207,18 @@ handle_call({get_trace, TraceId}, _From, State) ->
     {reply, MapSpans, State};
 
 handle_call(clear, _From, State) ->
-    F = fun() -> mnesia:clear_table(span) end,
-    mnesia:transaction(F),
+    case mnesia:clear_table(span) of
+        {atomic, ok} -> ok;
+        {aborted, {no_exists, span}} -> ok;
+        _ -> ok
+    end,
     reset_ewma(),
-    {reply, ok, State#state{sampled_spans = #{}}};
+    {reply, ok, State#state{
+        window_start = erlang:system_time(second),
+        request_count = 0,
+        r_current = 0.0,
+        sampled_spans = #{}
+    }};
 
 handle_call(get_sampling_rate, _From, State) ->
     MMnesia = get_mnesia_span_memory_bytes(),
